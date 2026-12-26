@@ -22,7 +22,7 @@ try {
     delete staged.scripts;
     delete staged.devDependencies;
     await cp(join(packageDirectory, 'dist'), join(temporary, 'dist'), { recursive: true });
-    await cp(join(packageDirectory, '../../README.md'), join(temporary, 'README.md'));
+    await cp(join(packageDirectory, 'README.md'), join(temporary, 'README.md'));
     await cp(join(packageDirectory, 'LICENSE'), join(temporary, 'LICENSE'));
     await writeFile(join(temporary, 'package.json'), `${JSON.stringify(staged, null, 2)}\n`);
     assertPackagePolicy(staged, release);
@@ -47,11 +47,11 @@ try {
       return;
     }
     assert.equal(entry.type, 'File', 'Only regular files are permitted in SDK artifacts.');
-    assert.match(entry.path, /^package\/(package\.json|README\.md|LICENSE|dist\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:js|cjs|d\.ts|d\.cts))$/, `Unexpected packed file: ${entry.path}`);
+    assert.match(entry.path, /^package\/(package\.json|README\.md|LICENSE|dist\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:js|d\.ts))$/, `Unexpected packed file: ${entry.path}`);
     assert.ok(!files.has(entry.path), `Duplicate packed file: ${entry.path}`);
     files.add(entry.path);
   } });
-  for (const file of ['package.json', 'README.md', 'LICENSE', 'dist/index.js', 'dist/index.cjs', 'dist/index.d.ts', 'dist/index.d.cts', 'dist/sync/index.js', 'dist/sync/index.cjs', 'dist/sync/index.d.ts', 'dist/sync/index.d.cts', 'dist/sync/worker.js', 'dist/sync/worker.cjs']) {
+  for (const file of ['package.json', 'README.md', 'LICENSE', 'dist/index.js', 'dist/index.d.ts']) {
     assert.ok(files.has(`package/${file}`), `Missing installed entry: ${file}`);
   }
   const unpacked = join(temporary, 'unpacked');
@@ -67,7 +67,7 @@ try {
   const { publint } = await import(pathToFileURL(require.resolve('publint')).href);
   const { messages } = await publint({ pkgDir: unpacked, level: 'suggestion' });
   assert.deepEqual(messages, [], `publint rejected package: ${JSON.stringify(messages)}`);
-  runNode(join(dirname(require.resolve('@arethetypeswrong/cli/package.json')), 'dist/index.js'), [artifactPath, '--profile', 'node16', '--no-emoji']);
+  runNode(join(dirname(require.resolve('@arethetypeswrong/cli/package.json')), 'dist/index.js'), [artifactPath, '--profile', 'esm-only', '--no-emoji']);
   if (restoreDist) {
     // Source regressions import dist directly. Use the validated release bytes,
     // never a second build or leftover output from another source revision.

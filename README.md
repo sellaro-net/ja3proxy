@@ -9,7 +9,7 @@ responses without running a browser.
 - [Usage guide](docs/usage.md) — requests, uploads, proxies, cookies and cancellation.
 - [API reference](docs/api.md) — endpoints, request fields, binary framing and errors.
 - [Configuration](docs/configuration.md) — authentication, limits and deployment.
-- [TypeScript SDK](#typescript-sdk) — Node.js async, streaming, fetch and synchronous clients.
+- [TypeScript SDK](packages/typescript/README.md) — `fetch` for Node.js with sessions, cookies and typed errors.
 - [Example client](examples/request.py) — a streaming client using only the Python standard library.
 
 ## Features
@@ -119,108 +119,47 @@ Adding a Chrome release follows the checklist in [`AGENTS.md`](AGENTS.md#adding-
 
 ## TypeScript SDK
 
-`packages/typescript` contains the standalone `@sellaro/ja3proxy` package for
-Node.js 22.14 or newer. It has no npm runtime dependencies or framework coupling.
-The SDK is [MIT licensed](https://github.com/sellaro-net/ja3proxy/blob/main/packages/typescript/LICENSE);
-this grant covers the SDK, not the rest of the Rust repository.
-ESM and CommonJS share the root implementation, including error identity and
-response-completion tracking when both module formats are used in one process.
+[`@sellaro/ja3proxy`](https://www.npmjs.com/package/@sellaro/ja3proxy) is the client
+for Node.js 22.14 or newer, without runtime dependencies:
 
-For a published release, install `@sellaro/ja3proxy` with pnpm. For development,
-use Node.js 24.18.0 and pnpm 11.29.1 from the repository root:
+```ts
+import { createClient } from '@sellaro/ja3proxy';
+
+await using client = createClient({ url: 'http://127.0.0.1:8080', token });
+const session = client.session({ via: 'direct', browser: { profile: 'chrome_155' } });
+const response = await session.fetch('https://example.com/');
+```
+
+Its [README](packages/typescript/README.md) covers sessions, cookies, errors,
+cancellation and the migration from version 1. The SDK is
+[MIT licensed](packages/typescript/LICENSE); this grant covers the SDK, not the rest of
+the repository.
+
+### SDK development
+
+Use Node.js 24.18.0 and pnpm 11.29.1 from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm sdk:typecheck
-pnpm sdk:build
 pnpm sdk:test
+pnpm --filter @sellaro/ja3proxy test:contracts
+pnpm sdk:build
 pnpm sdk:pack
 pnpm sdk:consumers
 ```
 
-`sdk:pack` produces `packages/typescript/artifacts/sellaro-ja3proxy-1.0.0.tgz`
-plus its SHA-256 checksum. Install that archive in a consuming application with
-`pnpm add` and its actual filesystem path.
+`sdk:pack` writes the checked archive and its SHA-256 checksum to
+`packages/typescript/artifacts`; `sdk:consumers` installs that archive into an empty
+project. The Rust DTOs are the source of the wire contract: `pnpm contracts:generate`
+exports the schemas and regenerates the TypeScript types, `pnpm contracts:check` rejects
+drift, and `test:contracts` holds the SDK's runtime checks against fixtures written by
+the service.
 
-The application supplies the service address and credential explicitly. This
-example uses the variables from the service quick start; the SDK never reads them:
-
-```js
-import { Ja3ProxyClient } from '@sellaro/ja3proxy';
-
-const baseUrl = process.env.JA3_PROXY_URL;
-const token = process.env.JA3_PROXY_TOKEN;
-if (!baseUrl || !token) throw new Error('JA3_PROXY_URL und JA3_PROXY_TOKEN sind erforderlich');
-const client = new Ja3ProxyClient({ baseUrl, token });
-try {
-  const capabilities = await client.capabilities();
-  const response = await client.request({
-    partition: 'example',
-    connection: {
-      egress: { mode: 'direct' },
-      identity: { tlsProfile: capabilities.profiles[0], emulateHeaders: false },
-    },
-    method: 'GET',
-    url: 'https://example.com/',
-    timeoutMs: 10_000,
-    maxResponseBytes: 1024 * 1024,
-  });
-  console.log(response.status, response.text());
-} finally {
-  await client.close();
-}
-```
-
-- `request()` buffers within explicit limits and succeeds only after a valid
-  terminal success frame. `tryRequest()` returns `Result<BufferedResponse>`.
-  HTTP error statuses remain HTTP responses, not transport failures.
-- `stream()` exposes headers, a byte stream and `completion: Promise<Result<Ja3Diagnostics>>`.
-  Headers or body bytes alone do not establish success. Consume the body, check
-  completion and close streams abandoned early.
-- `createFetch()` returns a closeable fetch adapter. It is stateless unless
-  `context: 'session'` is explicit. `getResponseCompletion(response)` returns the
-  terminal result for SDK responses and `undefined` for unrelated native responses;
-  `getResponseReferences(response)` does the same for observer references.
-- `createSession()` owns its context. Managed cookie sessions require allowed
-  origins and expose cookie snapshots, revision-checked imports and rebinding.
-  `committed_cleanup_pending` means the new identity is already bound: do not
-  repeat the rebind just because old-context cleanup failed.
-- Closing rejects new work immediately; `close({ drain: true, timeoutMs })` bounds
-  draining. Failed remote cleanup retains ownership for a subsequent explicit
-  `close()` attempt. It never replays an upstream request. A hard worker failure
-  cannot guarantee immediate remote cleanup; service expiry remains the backstop.
-- `Ja3ProxySyncClient` from `@sellaro/ja3proxy/sync` uses a real Worker/Atomics
-  bridge with bounded IPC, timeouts, buffering and ordered `requestMany()` results.
-  It blocks the calling thread: the service and upstream must not depend on that
-  same event loop. Use the async API in servers and close sync clients explicitly.
-
-Queueing, lazy context creation and response processing share one total deadline.
-The SDK does not retry requests, follow redirects, rotate proxies or fall back to
-direct connections. Application policy owns those decisions. Observers receive
-bounded byte copies; the SDK does not install tracing or journals.
-
-An observation may carry `references`: application correlation IDs such as trace
-or journal entry IDs. The SDK takes a frozen copy when the observer returns and
-exposes it as `references` on the attempt's `BufferedResponse`, `StreamingResponse`
-and every `Ja3ProxyTransportError` raised after the observer ran, including
-`tryRequest()` failures, stream completion and cancellation. Fetch adapters and
-session fetch expose it through `getResponseReferences(response)`. Without
-references the property is absent. A set holds at most 16 entries; keys match
-`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`, values are strings of 1 to 256 characters
-without control characters. Like other observer faults, an invalid set is dropped
-entirely and never fails the request. Client-level and request-level sets merge,
-request-level values winning; a set that would take the merge past 16 entries is
-dropped. References never leave the process and are not sent to the service. The
-sync client has no observers and therefore no references.
-
-Rust DTOs are the wire-contract source. `pnpm contracts:generate` exports schemas
-and regenerates TypeScript types and standalone validators; `pnpm contracts:check`
-rejects drift. `pnpm --filter @sellaro/ja3proxy test:contracts` checks shared fixtures.
-`pnpm sdk:consumers --interop` exercises installed ESM/CJS exports and workers
-against a running service. Use an isolated service with `ALLOW_PRIVATE_IPS=true`
-for the local test origins; set `JA3_SMOKE_ORIGIN_HOST` to an address reachable
-from the service (`host.docker.internal` on Docker Desktop). Never enable private
-targets for these tests on a production service.
+`pnpm sdk:consumers --interop` also runs the archive against a running service. Use an
+isolated one with `ALLOW_PRIVATE_IPS=true`, and set `JA3_SMOKE_ORIGIN_HOST` to an address
+of this machine that the service can reach (`host.docker.internal` on Docker Desktop).
+Never enable private targets for these tests on a production service.
 
 ### SDK publication
 
@@ -229,10 +168,13 @@ packs remain private too; only the isolated release copy is public. Package
 scripts and development dependencies never enter that copy. The SDK is published
 as [`@sellaro/ja3proxy`](https://www.npmjs.com/package/@sellaro/ja3proxy).
 
-1. Merge SDK changes into protected `main`.
+1. Merge SDK changes into protected `main`, without touching the version. Release
+   notes written by hand go under `## Unreleased` in the
+   [changelog](packages/typescript/CHANGELOG.md).
 2. Open **Actions → Prepare SDK release PR → Run workflow**, choose `main` and
    `patch`, `minor`, or `major`. The workflow calculates the next version from
-   the source manifest and opens a PR containing the version and changelog.
+   the source manifest and opens a PR containing the version and the changelog
+   entry: the unreleased notes, followed by the merged changes.
 3. Review the normal CI checks and merge that PR. Merging is the release
    approval: publication needs no further npm login or environment approval.
 4. The publishing workflow validates the exact release artifact, publishes it

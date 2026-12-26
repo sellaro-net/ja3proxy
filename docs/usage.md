@@ -5,6 +5,7 @@
 The examples assume a running service, `JA3_PROXY_URL`, `JA3_PROXY_TOKEN` and a
 checkout of this repository. Shell examples use POSIX syntax; context examples
 also use `curl` and `jq`. Run `python examples/request.py --help` for all flags.
+From Node.js, use the [TypeScript SDK](../packages/typescript/README.md) instead.
 
 ## Requests and uploads
 

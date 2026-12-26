@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-// Runs in a separate process: blocking sync SDK calls must not starve this origin.
+// The target of interop-smoke.mjs, in its own process.
 const bytes = Buffer.from(Array.from({ length: 196_613 }, (_, index) => index % 251));
 const server = createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://origin.invalid').pathname;
@@ -28,6 +28,18 @@ const server = createServer(async (request, response) => {
     const interval = setInterval(() => response.write(Buffer.from([2])), 100);
     const deadline = setTimeout(() => response.end(), 30_000);
     response.on('close', () => { clearInterval(interval); clearTimeout(deadline); });
+  } else if (pathname === '/headers') {
+    const pairs = [];
+    for (let index = 0; index < request.rawHeaders.length; index += 2) {
+      pairs.push([request.rawHeaders[index].toLowerCase(), request.rawHeaders[index + 1]]);
+    }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(pairs));
+  } else if (pathname === '/redirect') {
+    response.writeHead(302, { location: '/stream', 'set-cookie': ['a=1', 'b=2'] }).end();
+  } else if (pathname === '/hang') {
+    // The caller's deadline ends this request.
+  } else if (pathname === '/hang-up') {
+    request.socket.destroy();
   } else if (pathname === '/cookies/set') {
     response.writeHead(200, { 'set-cookie': ['smoke=server; Path=/; HttpOnly; SameSite=Lax'] }).end('set');
   } else if (pathname === '/cookies') {

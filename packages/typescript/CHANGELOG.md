@@ -4,6 +4,29 @@ Only `@sellaro/ja3proxy` SDK releases are recorded here. SDK tags use `sdk-v*`;
 Rust image releases have a separate lifecycle. Subsequent entries summarize SDK
 and shared wire-contract commits since the previous SDK tag.
 
+## Unreleased
+
+Version 2 is a complete rewrite with a smaller API. The
+[migration table](https://github.com/sellaro-net/ja3proxy/blob/main/packages/typescript/README.md#migrating-from-v1)
+maps every part of version 1.
+
+- `createClient()` and `client.session()` replace the client, stream, fetch-adapter and
+  session APIs. `session.fetch()` returns standard streaming `Response` objects.
+- The way to the target (`via`) and the browser profile are required for each session.
+  There is no default egress.
+- One error class, `Ja3ProxyError`: `sent` tells whether the request reached the target,
+  `source` tells an unreachable service from an unreachable proxy or target, and
+  `proxyReason` names why a proxy failed.
+- `exchangeOf(response)` settles with the service's terminal diagnostics. A body that
+  breaks off is an error for its reader, too.
+- `connectTimeoutMs` per request.
+- Headers given as pairs keep their order; headers given as an object use the order of
+  the browser profile.
+- Sessions open lazily, release their connections when idle, and keep managed cookies
+  through both. Changing the proxy or the browser with `session.update()` keeps them, too.
+- Removed: `@sellaro/ja3proxy/sync`, client-side queues and buffer budgets, observers,
+  generated validators and the CommonJS build. `require()` loads the ESM build.
+
 ## [1.1.0](https://github.com/sellaro-net/ja3proxy/compare/sdk-v1.0.1...sdk-v1.1.0)
 
 - SDK: observer references on results and errors \(\#37\) ([f8bd3c4](https://github.com/sellaro-net/ja3proxy/commit/f8bd3c43414c9bd99d5b984c8907018e45a44e4c))
