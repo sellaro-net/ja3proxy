@@ -1,10 +1,35 @@
 version: 2
+
+# One pull request per topic and week keeps the backlog reviewable. Major versions
+# stay outside the cargo and npm groups, so a breaking release never holds back the
+# compatible ones. Security updates ignore the schedule and are grouped on their own.
+
+multi-ecosystem-groups:
+  # The compiler pin and its builder image move together. rust-version in Cargo.toml
+  # is not covered: raise it in the same pull request.
+  toolchain-and-images:
+    schedule:
+      interval: weekly
+      day: monday
+
 updates:
+  - package-ecosystem: docker
+    directory: /
+    patterns:
+      - '*'
+    multi-ecosystem-group: toolchain-and-images
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    patterns:
+      - '*'
+    multi-ecosystem-group: toolchain-and-images
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: monday
     groups:
       actions:
         patterns:
@@ -14,28 +39,48 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: monday
     allow:
       - dependency-type: all
+    ignore:
+      # These crates define the TLS and HTTP/2 fingerprint and are pinned together.
+      # They move by hand with a golden run, see docs/dependencies.md#updating.
+      - dependency-name: wreq
+      - dependency-name: wreq-util
+      - dependency-name: btls
+      - dependency-name: btls-sys
+      - dependency-name: tokio-btls
+      - dependency-name: http2
     groups:
-      browser-emulation:
+      cargo-compatible:
         patterns:
-          - wreq
-          - wreq-util
-          - btls
-
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+          - '*'
+        update-types:
+          - minor
+          - patch
+      cargo-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
 
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: monday
+    ignore:
+      # The types follow the oldest Node.js major the SDK supports (engines.node).
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
     groups:
       sdk-tooling:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      sdk-security:
+        applies-to: security-updates
         patterns:
           - '*'
