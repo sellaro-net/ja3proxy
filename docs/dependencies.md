@@ -53,3 +53,20 @@ a commit pin does not.
    `src/validation.rs`).
 5. Build the image and compare its TLS/HTTP/2 fingerprints with the previous
    image before release.
+
+## Regular updates
+
+Dependabot opens grouped weekly pull requests for crates, npm tooling, GitHub
+Actions and the toolchain with its images. By hand remain:
+
+- **Emulation crates.** `wreq`, `wreq-util`, `btls`, `btls-sys`, `tokio-btls` and
+  `http2` are excluded, because they define the fingerprint. A plain `cargo update`
+  moves `wreq-util`; put it back with `cargo update -p wreq-util --precise <version>`
+  unless the change is an emulation update as described above.
+- **Rust.** `rust-toolchain.toml`, `rust-version` in `Cargo.toml` and the builder
+  image in the `Dockerfile` carry the same version. Take a new release once its
+  official image exists.
+- **`@types/node`** stays on the oldest Node.js major the SDK supports.
+- **npm and pnpm** are pinned in the SDK workflows, `package.json` and
+  `publish-release.mjs`. pnpm stays on major 11: pnpm 12 is a native binary that is
+  put in place by install scripts, which the workflows disable.
