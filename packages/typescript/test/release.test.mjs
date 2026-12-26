@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { planRelease } from '../scripts/prepare-release.mjs';
 import { assertProvenance, digests, git, initialPublication, request, resolveIdentity, verifyRegistry } from '../scripts/release-tools.mjs';
 
 async function repositoryFixture() {
@@ -181,5 +182,37 @@ test('publication visibility polling survives a transient 404 but still rejects 
     await assert.rejects(request(`${origin}/missing`, { notFoundRetries: 1 }), /unexpected HTTP 404/);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('a prepared release leads with the notes written by hand', async () => {
+  const { directory, run, commit } = await repositoryFixture();
+  try {
+    const changelog = join(directory, 'packages/typescript/CHANGELOG.md');
+    const released = '# Changelog\n\nIntro.\n\n## [1.0.0](https://example.invalid)\n\nFirst.\n';
+    await writeFile(changelog, released);
+    const manifest = '{\n  "name": "@sellaro/ja3proxy",\n  "version": "1.0.0",\n  "private": true,\n  "license": "MIT"\n}\n';
+    await commit('1.0.0');
+    await writeFile(join(directory, 'packages/typescript/package.json'), manifest);
+    run(['add', '.']);
+    run(['commit', '-m', 'Release 1.0.0']);
+    run(['tag', 'sdk-v1.0.0']);
+    const plan = async text => {
+      await writeFile(changelog, text);
+      await writeFile(join(directory, 'packages/typescript/source.ts'), `// ${text.length}\n`);
+      run(['add', '.']);
+      run(['commit', '-m', 'Rewrite']);
+      const { files } = planRelease({ bump: 'major', expectedVersion: '1.0.0', sourceSha: run(['rev-parse', 'HEAD']), root: directory });
+      assert.equal(JSON.parse(files[0].content).version, '2.0.0');
+      return files[1].content;
+    };
+    const withNotes = await plan(released.replace('\n## [', () => '\n## Unreleased\n\nBy hand.\n\n- $& stays\n\n## ['));
+    assert.match(withNotes, /Intro\.\n\n## \[2\.0\.0\]\(.*\)\n\nBy hand\.\n\n- \$& stays\n\n### Merged changes\n\n- Rewrite/);
+    assert.doesNotMatch(withNotes, /Unreleased/);
+    assert.match(withNotes, /\n\n## \[1\.0\.0\]\(https:\/\/example\.invalid\)\n\nFirst\.\n$/);
+    const withoutNotes = await plan(released);
+    assert.match(withoutNotes, /Intro\.\n\n## \[2\.0\.0\]\(.*\)\n\n- Rewrite/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });

@@ -196,7 +196,7 @@ jobs:
         run: |
           pnpm sdk:test
           pnpm --filter @sellaro/ja3proxy test:contracts
-      - name: Exercise actual release tarball exports, types and workers
+      - name: Exercise types, import and require() of the actual release tarball
         run: node packages/typescript/scripts/consumer-check.mjs --release
 
   publish:

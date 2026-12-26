@@ -51,7 +51,7 @@ export function assertPackagePolicy(value, release = false) {
   for (const name of ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly']) {
     assert.equal(value.scripts?.[name], undefined, `Lifecycle hook ${name} is forbidden.`);
   }
-  assert.deepEqual(Object.keys(value.exports), ['.', './sync']);
+  assert.deepEqual(Object.keys(value.exports), ['.']);
 }
 
 export function assertReleaseContext() {

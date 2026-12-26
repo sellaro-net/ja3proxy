@@ -1,65 +1,46 @@
-import { Ja3ProxyClient, type ConnectionSpec, type BufferedResponse, type Result } from '@sellaro/ja3proxy';
-import { Ja3ProxySyncClient, type SyncBufferedResponse } from '@sellaro/ja3proxy/sync';
-import type { Ja3ProxyClient as ImportedClient } from '@sellaro/ja3proxy' with { 'resolution-mode': 'import' };
-import type { Ja3ProxyClient as RequiredClient } from '@sellaro/ja3proxy' with { 'resolution-mode': 'require' };
+import {
+  createClient, exchangeOf, headerPairsOf, Ja3ProxyError,
+  type Client, type CookieSession, type CookieSnapshot, type Diagnostics, type FetchOptions, type Session,
+} from '@sellaro/ja3proxy';
 
-// Private fields make independently emitted class declarations incompatible:
-// import and require must refer to one canonical nominal client type.
-function mixedModuleTypes(imported: ImportedClient, required: RequiredClient) {
-  const acceptedByRequire: RequiredClient = imported;
-  const acceptedByImport: ImportedClient = required;
-  return [acceptedByRequire, acceptedByImport];
-}
-void mixedModuleTypes;
-
-const connection: ConnectionSpec = { egress: { mode: 'direct' }, identity: { tlsProfile: 'chrome_120', emulateHeaders: false } };
-const client = new Ja3ProxyClient({ baseUrl: 'http://127.0.0.1:8080', token: 'explicit-credential' });
-const options = { partition: 'consumer', url: new URL('https://example.com'), method: 'GET', connection };
-const response: Promise<BufferedResponse> = client.request(options);
-const result: Promise<Result<BufferedResponse>> = client.tryRequest(options);
-void response;
-void result;
-
-// A request must choose exactly one explicit connection or existing context.
-// @ts-expect-error Missing connection/context must not imply direct egress.
-client.request({ partition: 'consumer', url: 'https://example.com', method: 'GET' });
-// @ts-expect-error A context and an ad-hoc connection cannot both be supplied.
-client.request({ ...options, contextId: 'context-id' });
-// @ts-expect-error Credentials may not default from an application environment.
-new Ja3ProxyClient({ baseUrl: 'http://127.0.0.1:8080' });
-// @ts-expect-error Managed cookies must have an explicit origin boundary.
-client.createSession({ partition: 'consumer', connection, cookieMode: 'managed' });
-
-async function sessionContract() {
-  const external = await client.createSession({ partition: 'consumer', connection, cookieMode: 'external' });
-  // @ts-expect-error An external-cookie context must not expose the managed jar.
-  await external.exportCookies();
-  const managed = await client.createSession({ partition: 'consumer', connection, cookieMode: 'managed', allowedOrigins: ['https://example.com'] });
-  await managed.setCookies('https://example.com/', ['a=b; Secure; Path=/']);
-  const snapshot = await managed.exportCookies();
-  await managed.importCookies(snapshot);
-  const buffered = await managed.request({ url: 'https://example.com', method: 'GET' });
-  // @ts-expect-error Unvalidated JSON cannot be claimed to have application fields.
-  const unsafe: { id: number } = buffered.json();
-  void unsafe;
-  const parsed: { id: number } = await buffered.parseJson(value => {
-    if (typeof value !== 'object' || value === null || !('id' in value) || typeof value.id !== 'number') throw new Error('Invalid application payload');
-    return { id: value.id };
+// Compiled, never run: the published types as a consumer sees them.
+async function use(): Promise<void> {
+  await using client: Client = createClient({
+    url: 'http://127.0.0.1:8080', token: 'token', headers: () => ({ traceparent: '00' }), fetch: globalThis.fetch,
   });
-  return parsed;
-}
-void sessionContract;
+  const session: Session = client.session({ via: 'direct', browser: { profile: 'chrome_155' } });
+  const options: FetchOptions = {
+    method: 'POST', headers: [['a', '1']], body: 'text', signal: AbortSignal.timeout(1),
+    timeoutMs: 1, connectTimeoutMs: 1, maxResponseBytes: 1, headerOrder: 'browser', attempt: 1,
+  };
+  const response: Response = await session.fetch(new URL('https://example.com/'), options);
+  const diagnostics: Diagnostics = await exchangeOf(response);
+  const pairs: readonly (readonly [string, string])[] = headerPairsOf(response);
+  // Libraries that take a fetch implementation accept the one of a session.
+  const compatible: typeof globalThis.fetch = session.fetch;
+  void [diagnostics.delivery, pairs, compatible];
 
-const sync = new Ja3ProxySyncClient({ baseUrl: 'http://127.0.0.1:8080', token: 'explicit-credential' });
-const buffered: SyncBufferedResponse = sync.request(options);
-void buffered;
-// @ts-expect-error Functions cannot cross the synchronous worker boundary.
-new Ja3ProxySyncClient({ baseUrl: 'http://127.0.0.1:8080', token: 'explicit-credential', transport: fetch });
-// @ts-expect-error Observers cannot cross the synchronous worker boundary.
-new Ja3ProxySyncClient({ baseUrl: 'http://127.0.0.1:8080', token: 'explicit-credential', observer: () => {} });
-// @ts-expect-error Signals cannot be synchronously transferred to a worker.
-sync.request({ ...options, signal: new AbortController().signal });
-// @ts-expect-error Sync upload inputs must be finite buffered values.
-sync.request({ ...options, body: new ReadableStream<Uint8Array>() });
-// @ts-expect-error Synchronous JSON decoding cannot return a promise.
-buffered.parseJson(async value => value);
+  const cookies: CookieSession = client.session({
+    via: new URL('socks5://proxy.example:1080'), browser: { profile: 'chrome_155', userAgent: 'x', emulateHeaders: false },
+    cookies: 'managed', origins: ['https://example.com'],
+  });
+  const snapshot: CookieSnapshot = await cookies.cookies.export();
+  await cookies.cookies.import(snapshot);
+  await cookies.update({ via: 'direct' });
+  // @ts-expect-error A session without managed cookies has no jar.
+  void session.cookies;
+  // @ts-expect-error The egress is always explicit.
+  client.session({ browser: { profile: 'chrome_155' } });
+  // @ts-expect-error Unknown values are rejected.
+  client.session({ via: 'direct', browser: { profile: 'chrome_155' }, cookies: 'automatic' });
+}
+
+function handle(error: unknown): string {
+  if (!(error instanceof Ja3ProxyError)) throw error;
+  if (error.code === 'PROXY_ERROR' && error.proxyReason === 'credentials_rejected') return 'credentials';
+  if (error.source === 'service' || error.sent === 'no') return error.message;
+  // @ts-expect-error The codes are a closed set.
+  if (error.code === 'NOT_A_CODE') return 'never';
+  return error.diagnostics?.requestId ?? 'none';
+}
+void [use, handle];

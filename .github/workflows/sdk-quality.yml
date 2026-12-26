@@ -53,7 +53,7 @@ jobs:
         run: pnpm --filter @sellaro/ja3proxy contracts:check
       - name: Check strict types
         run: pnpm sdk:typecheck
-      - name: Build both public formats and worker artifacts
+      - name: Build the package
         run: pnpm sdk:build
       - name: Check packed allowlist, publint and declaration resolution on build Node
         run: pnpm sdk:pack
@@ -68,7 +68,7 @@ jobs:
         run: node --test packages/typescript/test/release.test.mjs
       - name: Check SDK request semantics against Rust contract fixtures
         run: pnpm --filter @sellaro/ja3proxy test:contracts
-      - name: Install actual tarball and exercise ESM/CJS consumers and workers
+      - name: Install the actual tarball and exercise its types, import and require()
         run: pnpm sdk:consumers
 
   rust-interop:
@@ -95,7 +95,7 @@ jobs:
         run: pnpm sdk:typecheck && pnpm sdk:build && pnpm sdk:pack
       - name: Build current real Rust service without publishing
         run: docker build --tag ja3proxy-sdk-ci .
-      - name: Exercise installed ESM/CJS SDK against actual Rust service
+      - name: Exercise the installed SDK against the actual Rust service
         shell: bash
         run: |
           set -euo pipefail

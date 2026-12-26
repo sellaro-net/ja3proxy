@@ -84,8 +84,12 @@ export function planRelease({ bump, expectedVersion, sourceSha, root = repositor
   assert.ok(entries.length, 'Changed SDK source must have scoped changelog commits.');
   const comparison = `${repositoryUrl}/compare/${previousTag}...sdk-v${version}`;
   const sourceComparison = `${repositoryUrl}/compare/${previousTag}...${sourceSha}`;
-  const notes = `## [${version}](${comparison})\n\n${entries.join('\n')}\n\n[Reviewed source changes](${sourceComparison})\n`;
-  const changelogText = git(root, ['show', `${sourceSha}:${changelogPath}`]);
+  const recorded = git(root, ['show', `${sourceSha}:${changelogPath}`]);
+  // Notes written by hand become the lead of the release and leave no empty section behind.
+  const unreleased = /\n## Unreleased\n([\s\S]*?)(?=\n## \[)/.exec(recorded);
+  const changelogText = unreleased ? recorded.replace(unreleased[0], () => '') : recorded;
+  const lead = unreleased?.[1].trim() ? `${unreleased[1].trim()}\n\n### Merged changes\n\n` : '';
+  const notes = `## [${version}](${comparison})\n\n${lead}${entries.join('\n')}\n\n[Reviewed source changes](${sourceComparison})\n`;
   assert.ok(changelogText.startsWith('# Changelog\n'), 'Expected the SDK changelog heading.');
   assert.ok(changelogText.includes(`## [${manifest.version}](`), 'The current released version must exist in the changelog.');
   assert.ok(!changelogText.includes(`## [${version}](`), 'The requested release is already recorded; do not prepare it twice.');

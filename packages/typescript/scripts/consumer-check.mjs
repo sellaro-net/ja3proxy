@@ -19,51 +19,42 @@ try {
   const compiler = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc');
   const typeRoots = dirname(require.resolve('@types/node/package.json'));
   const fixture = await readFile(join(packageDirectory, 'test/consumer-contract.ts'), 'utf8');
-  for (const extension of ['mts', 'cts']) {
+  // CommonJS can load the ESM package with require(); TypeScript allows that with NodeNext.
+  for (const [extension, resolutions] of [['mts', ['Node16', 'NodeNext']], ['cts', ['NodeNext']]]) {
     const filename = `consumer.${extension}`;
     await writeFile(join(temporary, filename), fixture);
-    for (const resolution of ['Node16', 'NodeNext']) {
-      for (const libraries of ['ES2023', 'ES2023,DOM,DOM.Iterable,ESNext.Disposable']) {
+    for (const resolution of resolutions) {
+      for (const libraries of ['ES2023,ESNext.Disposable', 'ES2023,DOM,DOM.Iterable,ESNext.Disposable']) {
         runNode(compiler, [filename, '--noEmit', '--strict', '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess', '--target', 'ES2022', '--lib', libraries, '--types', 'node', '--module', resolution, '--moduleResolution', resolution, '--typeRoots', dirname(typeRoots)], { cwd: temporary });
       }
     }
   }
   runNode(compiler, ['consumer.mts', '--noEmit', '--strict', '--target', 'ES2022', '--lib', 'ES2023,DOM,DOM.Iterable,ESNext.Disposable', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--typeRoots', dirname(typeRoots)], { cwd: temporary });
-  const common = `
-const assert = MODULE_ASSERT;
-const { Ja3ProxyClient, Ja3ProxyTransportError } = MODULE_ROOT;
-const { Ja3ProxySyncClient } = MODULE_SYNC;
-const options = { baseUrl: 'http://127.0.0.1:9', token: 'consumer-explicit-token-32-bytes-long' };
-const asyncClient = new Ja3ProxyClient(options);
-const syncClient = new Ja3ProxySyncClient(options);
-assert.equal(typeof asyncClient.request, 'function');
-assert.equal(typeof syncClient.request, 'function');
-assert.throws(() => MODULE_HIDDEN, error => error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED');
-assert.throws(() => syncClient.capabilities(), error => error instanceof Ja3ProxyTransportError && error.kind === 'service_unavailable');
-syncClient.close();
-ASYNC_CLOSE
-`;
-  await writeFile(join(temporary, 'consumer.mjs'), "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\n" + common.replace('MODULE_ASSERT', '(await import(\'node:assert/strict\')).default').replace('MODULE_ROOT', 'await import(\'@sellaro/ja3proxy\')').replace('MODULE_SYNC', 'await import(\'@sellaro/ja3proxy/sync\')').replace('MODULE_HIDDEN', 'require(\'@sellaro/ja3proxy/dist/sync/worker.cjs\')').replace('ASYNC_CLOSE', 'await asyncClient.close();'));
-  await writeFile(join(temporary, 'consumer.cjs'), common.replace('MODULE_ASSERT', 'require(\'node:assert/strict\')').replace('MODULE_ROOT', 'require(\'@sellaro/ja3proxy\')').replace('MODULE_SYNC', 'require(\'@sellaro/ja3proxy/sync\')').replace('MODULE_HIDDEN', 'require(\'@sellaro/ja3proxy/dist/sync/worker.cjs\')').replace('ASYNC_CLOSE', 'asyncClient.close().catch(error => { console.error(error); process.exitCode = 1; });'));
+  // Both module systems must get the same classes, and nothing beyond the entry point.
+  await writeFile(join(temporary, 'consumer.cjs'), "module.exports = require('@sellaro/ja3proxy');\n");
+  await writeFile(join(temporary, 'consumer.mjs'), `
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import * as sdk from '@sellaro/ja3proxy';
+import required from './consumer.cjs';
+
+assert.deepEqual(Object.keys(sdk).sort(), ['Ja3ProxyError', 'createClient', 'exchangeOf', 'headerPairsOf']);
+assert.equal(required.Ja3ProxyError, sdk.Ja3ProxyError);
+assert.throws(() => createRequire(import.meta.url)('@sellaro/ja3proxy/dist/index.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+const client = sdk.createClient({ url: 'http://127.0.0.1:9', token: 'consumer-token' });
+await assert.rejects(client.capabilities(), error => error instanceof sdk.Ja3ProxyError && error.source === 'service');
+await client.close();
+`);
   const unrelated = join(temporary, 'unrelated-working-directory');
   await mkdir(unrelated);
   runNode(join(temporary, 'consumer.mjs'), [], { cwd: unrelated, timeout: 30_000 });
-  runNode(join(temporary, 'consumer.cjs'), [], { cwd: unrelated, timeout: 30_000 });
-  await cp(join(packageDirectory, 'test/consumer-mixed.mjs'), join(temporary, 'consumer-mixed.mjs'));
-  await cp(join(packageDirectory, '../../contracts/fixtures/wire.json'), join(temporary, 'wire-fixtures.json'));
-  runNode(join(temporary, 'consumer-mixed.mjs'), [], { cwd: unrelated, timeout: 30_000 });
   if (process.argv.includes('--interop')) {
     for (const file of ['interop-smoke.mjs', 'interop-origin.mjs']) {
       await cp(join(packageDirectory, 'scripts', file), join(temporary, file));
     }
-    for (const mode of ['esm', 'cjs']) {
-      runNode(join(temporary, 'interop-smoke.mjs'), [], {
-        cwd: unrelated, timeout: 120_000,
-        env: { ...process.env, JA3_SDK_INSTALLED: 'true', JA3_SDK_MODULE_MODE: mode },
-      });
-    }
+    runNode(join(temporary, 'interop-smoke.mjs'), [], { cwd: unrelated, timeout: 120_000 });
   }
-  console.log('Installed ESM/CJS exports, worker locations and negative consumer type contracts passed.');
+  console.log('The installed package passed its type, ESM and require() checks.');
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

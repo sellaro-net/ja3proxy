@@ -14,7 +14,7 @@ the pinned dependencies.
 | `src/network/dispatch.rs`, `src/handlers/delivery_tests.rs` | Connector layer: delivery state and connect timeout per request, and their loopback proofs |
 | `src/validation.rs`, `src/network/tests.rs` | Address, proxy, pooling and cancellation guarantees |
 | `src/models.rs`, `contracts/` | Wire DTOs (source of truth) and the exported schemas/fixtures |
-| `packages/typescript/` | `@sellaro/ja3proxy` SDK, generated types and validators |
+| `packages/typescript/` | `@sellaro/ja3proxy` SDK. `src/generated/` holds types from the contracts; the runtime checks in `src/wire.ts` are written by hand |
 | `.github/workflows/chrome-freshness.yml` | Weekly check of Chrome stable against the newest profile |
 
 ## Build and checks

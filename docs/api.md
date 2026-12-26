@@ -25,7 +25,7 @@ The DELETE endpoints and request-status endpoint take `{ "partition": "demo" }`
 as their JSON body. Never place secrets or cookie snapshots in query strings.
 
 For service-side correlation, callers may send a W3C `traceparent` HTTP header
-to the service (including through the SDK's `serviceHeaders` hook). A valid
+to the service (with the SDK: the client option `headers`). A valid
 version `00` header has lowercase, nonzero 32-hex trace and 16-hex parent-span
 IDs. The service continues that trace with its own new span ID; it does not
 reuse the incoming parent-span ID. Without valid incoming context, the service
@@ -312,15 +312,11 @@ not finding an old request is not proof it was never sent.
 
 A cancellation request signals owned work; final diagnostics are committed only
 after execution can no longer send. `possibly_sent` must never be treated as
-permission to replay a write. The SDK's pre-service/local failure diagnostics
-have neither ID. During a mixed-version rollout, the SDK also accepts diagnostics
-from the earlier service with a valid `traceId` but no `spanId` when it received
-`traceparent`, or neither ID otherwise. It rejects a span ID without a trace ID
-and malformed IDs. This service always emits both IDs.
+permission to replay a write. The service always emits both trace IDs.
 
-Trace context is for service-side correlation only: the SDK removes
-`traceparent`, `tracestate` and `baggage` from upstream request headers, and
-the service rejects them if supplied in upstream metadata. None is forwarded
+Trace context is for service-side correlation only: the service rejects
+`traceparent`, `tracestate` and `baggage` in upstream request headers, and the SDK
+reports them before sending. None is forwarded
 to providers or included in error messages.
 
 ### Delivery
