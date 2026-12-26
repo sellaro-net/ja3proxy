@@ -66,9 +66,14 @@ jobs:
           EOF
           )
 
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --author "app/github-actions" --limit 100 --json number,body \
-            | jq -r --arg marker "$MARKER" '[.[] | select(.body | contains($marker)) | .number] | first // empty')
+          # The bot's login is github-actions[bot]. `gh issue list --author app/github-actions`
+          # matches no issue and reports success, so every run would open a new one.
+          # The creator filter also keeps the workflow off foreign issues quoting the marker.
+          existing=$(gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            | jq -r --arg marker "$MARKER" 'add
+                | map(select(.pull_request == null and ((.body // "") | contains($marker))))
+                | .[0].number // empty')
           if [ -n "$existing" ]; then
             gh issue edit "$existing" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
             echo "Updated issue #${existing}."

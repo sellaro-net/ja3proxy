@@ -127,7 +127,7 @@ ESM and CommonJS share the root implementation, including error identity and
 response-completion tracking when both module formats are used in one process.
 
 For a published release, install `@sellaro/ja3proxy` with pnpm. For development,
-use Node.js 24.18.0 and pnpm 11.15.1 from the repository root:
+use Node.js 24.18.0 and pnpm 11.29.1 from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -288,7 +288,7 @@ without exposing credentials or private response bodies in public issues.
 
 ## Development
 
-Rust 1.98.1 is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+Rust 1.100.1 is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 Native builds also require C/C++, CMake, Go and Clang/libclang. The
 [`Dockerfile`](Dockerfile) provides the Linux build environment; without the native
 toolchain, build its `builder` stage and run cargo inside it:

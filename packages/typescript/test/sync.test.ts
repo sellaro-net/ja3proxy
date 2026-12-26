@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { once } from 'node:events';
-import { Worker } from 'node:worker_threads';
+import { MessageChannel, Worker } from 'node:worker_threads';
 import { inspect } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -286,7 +286,7 @@ test('managed sessions remain worker-owned, refresh revision and retain cookies 
   assert.throws(() => session.request({ url: 'https://example.com', method: 'GET' }), error => isJa3ProxyError(error) && error.kind === 'client_closed');
 });
 
-test('nonserializable inputs fail safely and a hard timeout invalidates the worker', () => {
+test('nonserializable inputs fail safely and an exhausted operation budget is a typed timeout', () => {
   const client = new Ja3ProxySyncClient({ baseUrl, token, operationTimeoutMs: 200 });
   // Runtime checks defend JS callers too, not just declaration-file consumers.
   assert.throws(() => Reflect.construct(Ja3ProxySyncClient, [{ baseUrl, token, observer() {} }]), error => isJa3ProxyError(error) && error.kind === 'invalid_input');
@@ -298,7 +298,26 @@ test('nonserializable inputs fail safely and a hard timeout invalidates the work
   assert.equal(result.ok, false);
   if (!result.ok) { assert.equal(result.error.code, 'TIMEOUT'); assert.equal(result.error.delivery, 'possibly_sent'); }
   assert.ok(performance.now() - started < 5000);
-  assert.throws(() => client.capabilities(), isJa3ProxyError);
   client.close();
   client.close();
+});
+
+test('a worker that reaches the deadline before its parent reports a timeout, not a cancellation', async () => {
+  // Both sides enforce the same budget, so either can win. Driving the worker without
+  // a parent deadline fixes the order that otherwise depends on the platform's timers.
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(new URL('../dist/sync/worker.js', import.meta.url), {
+    workerData: { port: port2, signal: new SharedArrayBuffer(8), config: { client: { baseUrl, token } } },
+    transferList: [port2], execArgv: [],
+  });
+  try {
+    const [ready] = await once(port1, 'message');
+    assert.deepEqual(ready, { id: 0, ok: true, value: null });
+    port1.postMessage({ id: 1, operation: 'tryRequest', value: requestOptions('/hang'), timeoutMs: 200 });
+    const [reply] = await once(port1, 'message');
+    assert.equal(reply.id, 1);
+    assert.equal(reply.value.ok, false);
+    assert.equal(reply.value.error.code, 'TIMEOUT');
+    assert.equal(reply.value.error.diagnostics.delivery, 'possibly_sent');
+  } finally { port1.close(); await worker.terminate(); }
 });

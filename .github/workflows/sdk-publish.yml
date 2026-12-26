@@ -39,7 +39,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
           package-manager-cache: false
@@ -77,12 +77,12 @@ jobs:
           ref: ${{ needs.resolve.outputs.source }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
           package-manager-cache: false
       - name: Install pinned release tools without lifecycle scripts
-        run: npm install --global npm@12.0.2 pnpm@11.15.1 --ignore-scripts --no-audit --no-fund
+        run: npm install --global npm@12.2.3 pnpm@11.29.1 --ignore-scripts --no-audit --no-fund
       - name: Install locked canonical source dependencies
         working-directory: source
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -131,7 +131,7 @@ jobs:
       - name: Bind release identity to the validated bytes
         id: artifact
         run: node packages/typescript/scripts/release-artifact.mjs record
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-release-${{ github.run_id }}
           path: |
@@ -170,16 +170,16 @@ jobs:
           ref: ${{ needs.resolve.outputs.source }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
           package-manager-cache: false
       - name: Install pinned tools and locked source dependencies
         working-directory: source
         run: |
-          npm install --global npm@12.0.2 pnpm@11.15.1 --ignore-scripts --no-audit --no-fund
+          npm install --global npm@12.2.3 pnpm@11.29.1 --ignore-scripts --no-audit --no-fund
           pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sdk-release-${{ github.run_id }}
           path: source/packages/typescript/artifacts
@@ -187,7 +187,7 @@ jobs:
         run: |
           node --input-type=module -e "import { readArtifact } from './packages/typescript/scripts/release-tools.mjs'; await readArtifact();"
           node packages/typescript/scripts/package-check.mjs --release --existing --restore-dist
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -218,13 +218,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
           package-manager-cache: false
       - name: Install only the pinned npm CLI (no SDK dependencies or build)
-        run: npm install --global npm@12.0.2 --ignore-scripts --no-audit --no-fund
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        run: npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sdk-release-${{ github.run_id }}
           path: release-artifact
@@ -251,13 +251,13 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
           package-manager-cache: false
       - name: Install pinned provenance verification tooling
-        run: npm install --global npm@12.0.2 --ignore-scripts --no-audit --no-fund
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        run: npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sdk-release-${{ github.run_id }}
           path: release-artifact

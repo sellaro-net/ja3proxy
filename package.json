@@ -2,7 +2,7 @@
   "name": "ja3proxy-workspace",
   "private": true,
   "license": "UNLICENSED",
-  "packageManager": "pnpm@11.15.1",
+  "packageManager": "pnpm@11.29.1",
   "engines": {
     "node": ">=22.14.0"
   },

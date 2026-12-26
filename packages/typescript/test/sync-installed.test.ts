@@ -71,13 +71,15 @@ try {
   client.capabilities();
 } catch (caught) { error = caught; } finally { if (client) client.close(); }
 if (!error || performance.now()-started > 5000) throw new Error('bounded worker failure missing');
-console.log(JSON.stringify({typed:isJa3ProxyError(error),instance:error instanceof Ja3ProxyTransportError,kind:error.kind,code:error.code,safe:!JSON.stringify(error).includes('super-secret')&&!error.stack.includes('password')}));
+let repeated = error; if (client) { try { client.capabilities(); repeated = undefined; } catch (caught) { repeated = caught; } }
+console.log(JSON.stringify({typed:isJa3ProxyError(error),instance:error instanceof Ja3ProxyTransportError,kind:error.kind,code:error.code,invalidated:repeated===error,safe:!JSON.stringify(error).includes('super-secret')&&!error.stack.includes('password')}));
 `);
         assert.ok(result !== null && typeof result === 'object');
         assert.equal(Reflect.get(result, 'typed'), true);
         assert.equal(Reflect.get(result, 'instance'), true);
         assert.equal(Reflect.get(result, 'kind'), 'worker_unavailable');
         assert.ok(['UNKNOWN', 'TIMEOUT'].includes(Reflect.get(result, 'code')));
+        assert.equal(Reflect.get(result, 'invalidated'), true, 'A failed worker must never be reused.');
         assert.equal(Reflect.get(result, 'safe'), true);
       });
     });

@@ -252,7 +252,8 @@ port.on('message', (value: unknown) => {
   activeId = input.id;
   const abort = new AbortController();
   // Worker timers may abort the async core. The parent's hard deadline never depends on them.
-  const timer = setTimeout(() => abort.abort(localError('TIMEOUT')), input.timeoutMs);
+  // Only a TimeoutError reason is a deadline to the core; any other reason is a cancellation.
+  const timer = setTimeout(() => abort.abort(new DOMException('Das Zeitlimit wurde überschritten.', 'TimeoutError')), input.timeoutMs);
   void dispatch(input.operation, input.value, abort.signal).then(
     result => {
       reply(input.id, true, result);
