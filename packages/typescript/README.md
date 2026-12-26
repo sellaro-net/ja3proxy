@@ -178,6 +178,8 @@ try {
   next request opens it again; the failed one had `sent: 'no'`.
 - A `TIMEOUT` through a proxy names the target as source even if the proxy may have
   been the slow part, because the service cannot always tell.
+- A `TIMEOUT` with the source `'service'` can also mean that ja3proxy took longer than ten
+  seconds to open a session or to answer `capabilities()` or a cookie call.
 - Messages contain neither tokens nor proxy credentials nor target URLs.
 
 ## Cancellation
@@ -188,7 +190,8 @@ const response = await session.fetch(url, { signal: controller.signal });
 controller.abort();
 ```
 
-An abort rejects with the code `CANCELLED` and your reason as `cause`. It also ends the
+An abort rejects with the code `CANCELLED` and your reason as `cause`. A signal from
+`AbortSignal.timeout()` rejects with `TIMEOUT` and the source `'caller'`. Both also end the
 work at the service, as do `timeoutMs`, `response.body.cancel()` and `session.close()`.
 `close()` aborts what is still running, never rejects and can be called repeatedly.
 

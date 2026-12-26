@@ -11,6 +11,11 @@ export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<
   });
 }
 
+/** `AbortSignal.timeout()` is a time budget as well, also inside `AbortSignal.any()`. */
+function timedOut({ reason }: AbortSignal): boolean {
+  return reason instanceof Error && reason.name === 'TimeoutError';
+}
+
 /**
  * Everything that can end one request early: its deadline, the caller's signal and the closing
  * of its session. `signal.reason` is the matching `Ja3ProxyError`.
@@ -26,7 +31,9 @@ export class Cancellation {
     this.#timer = this.#expire(timeoutMs);
     this.#listen(session, () => new Ja3ProxyError({ code: 'SESSION_CLOSED', sent: 'no', source: 'caller' }));
     if (caller) {
-      this.#listen(caller, () => new Ja3ProxyError({ code: 'CANCELLED', sent: 'no', source: 'caller', cause: caller.reason }));
+      this.#listen(caller, () => new Ja3ProxyError({
+        code: timedOut(caller) ? 'TIMEOUT' : 'CANCELLED', sent: 'no', source: 'caller', cause: caller.reason,
+      }));
     }
   }
 

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exchangeOf, Ja3ProxyError } from '../src/index.ts';
-import { direct, managed, startService, type FakeService, type Upstream } from './fake-service.ts';
+import { createClient, exchangeOf, Ja3ProxyError } from '../src/index.ts';
+import { TOKEN, direct, managed, startService, type FakeService, type Upstream } from './fake-service.ts';
 
 async function failure(promise: Promise<unknown>): Promise<Ja3ProxyError> {
   const error = await promise.then(() => assert.fail('must reject'), (error: unknown) => error);
@@ -104,6 +104,44 @@ test('the client gives up on a service that misses its own deadline', async t =>
   const error = await failure(response.text());
   assert.deepEqual([error.code, error.sent], ['TIMEOUT', 'yes']);
   assert.ok(performance.now() - started > 1_500, 'The service gets time to report the timeout itself.');
+});
+
+test('a signal that times out is a timeout, not a cancellation', async t => {
+  const service = await startService(t);
+  const session = service.client.session(direct);
+  const arrived = hold(service);
+  let error = await failure(session.fetch('https://example.com/', { signal: AbortSignal.timeout(100) }));
+  assert.deepEqual([error.code, error.sent, error.source], ['TIMEOUT', 'maybe', 'caller']);
+  assert.equal((error.cause as Error).name, 'TimeoutError');
+  await (await arrived).dropped;
+  const expired = AbortSignal.any([AbortSignal.abort(new DOMException('Too late.', 'TimeoutError'))]);
+  error = await failure(session.fetch('https://example.com/', { signal: expired }));
+  assert.deepEqual([error.code, error.sent, error.source], ['TIMEOUT', 'no', 'caller']);
+});
+
+test('a control call without an answer in time is a timeout of the service', async t => {
+  const service = await startService(t);
+  service.onControl = () => new Promise(() => undefined);
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', () => timeout(50));
+  for (const call of [
+    () => service.client.capabilities(),
+    () => service.client.session(direct).fetch('https://example.com/'),
+  ]) {
+    const error = await failure(call());
+    assert.deepEqual([error.code, error.sent, error.source], ['TIMEOUT', 'no', 'service']);
+  }
+  // Also when the answer started and then stalled.
+  await using client = createClient({
+    url: service.url, token: TOKEN,
+    fetch: async (_input, init) => new Response(new ReadableStream({
+      start(controller) {
+        init!.signal!.addEventListener('abort', () => controller.error(init!.signal!.reason));
+      },
+    })),
+  });
+  const error = await failure(client.capabilities());
+  assert.deepEqual([error.code, error.sent, error.source], ['TIMEOUT', 'no', 'service']);
 });
 
 test('a failing upload is the error of the caller and is never repeated', async t => {

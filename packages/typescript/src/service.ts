@@ -89,14 +89,21 @@ export class Service {
 
   /** A JSON exchange with a control endpoint. It never carries an upstream request. */
   async control<T>(method: string, path: string, payload: unknown, parse: (value: unknown) => T): Promise<T> {
+    const signal = AbortSignal.timeout(CONTROL_TIMEOUT_MS);
     try {
       const response = await this.send(method, path, {
         ...(payload === undefined ? {} : { type: 'application/json', body: JSON.stringify(payload) }),
-        signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+        signal,
       });
       const text = await response.text();
       return parse(text === '' ? undefined : decodeJson(Buffer.from(text)));
     } catch (cause) {
+      if (signal.aborted) {
+        throw new Ja3ProxyError({
+          code: 'TIMEOUT', sent: 'no', source: 'service', cause: signal.reason,
+          message: 'The ja3proxy service did not answer in time.',
+        });
+      }
       throw resent(asServiceError(cause, 'no'), 'no');
     }
   }
