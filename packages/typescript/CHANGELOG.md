@@ -4,7 +4,7 @@ Only `@sellaro/ja3proxy` SDK releases are recorded here. SDK tags use `sdk-v*`;
 Rust image releases have a separate lifecycle. Subsequent entries summarize SDK
 and shared wire-contract commits since the previous SDK tag.
 
-## Unreleased
+## [2.0.0](https://github.com/sellaro-net/ja3proxy/compare/sdk-v1.1.0...sdk-v2.0.0)
 
 Version 2 is a complete rewrite with a smaller API. The
 [migration table](https://github.com/sellaro-net/ja3proxy/blob/main/packages/typescript/README.md#migrating-from-v1)
@@ -26,6 +26,14 @@ maps every part of version 1.
   through both. Changing the proxy or the browser with `session.update()` keeps them, too.
 - Removed: `@sellaro/ja3proxy/sync`, client-side queues and buffer budgets, observers,
   generated validators and the CommonJS build. `require()` loads the ESM build.
+
+### Merged changes
+
+- TypeScript SDK 2: sessions, standard fetch and typed errors \(\#55\) ([a7f9043](https://github.com/sellaro-net/ja3proxy/commit/a7f9043d9bf4ec95f023991150faaf1a32e1a28b))
+- Honest delivery state, proxy reason and connect timeout per request \(\#54\) ([6de49d7](https://github.com/sellaro-net/ja3proxy/commit/6de49d734254b95e5b4f95a7fbd7d75e439ce01b))
+- Refresh dependencies, keep one Chrome freshness issue, fix sync timeout code \(\#56\) ([fe325af](https://github.com/sellaro-net/ja3proxy/commit/fe325aff2db6fa90bfb049ea5d65b18a37b53388))
+
+[Reviewed source changes](https://github.com/sellaro-net/ja3proxy/compare/sdk-v1.1.0...a7f9043d9bf4ec95f023991150faaf1a32e1a28b)
 
 ## [1.1.0](https://github.com/sellaro-net/ja3proxy/compare/sdk-v1.0.1...sdk-v1.1.0)
 
