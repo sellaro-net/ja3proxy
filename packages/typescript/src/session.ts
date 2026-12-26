@@ -277,6 +277,8 @@ export class ServiceSession implements CookieSession {
       this.#jar = undefined;
     }
     this.#current = context;
+    // The request that opened it may be gone by now, and then nothing else would release it.
+    this.#startIdleTimer();
     return context;
   }
 

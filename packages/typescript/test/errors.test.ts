@@ -146,3 +146,18 @@ test('capabilities prove address and token', async t => {
   service.onControl = () => ({ status: 200, body: { ...answer, service: 'other' } });
   assert.equal((await failure(service.client.capabilities())).code, 'SERVICE_PROTOCOL_ERROR');
 });
+
+test('an unreachable network proves nothing once the connection was open', async t => {
+  const service = await startService(t);
+  for (const [syscall, sent] of [['connect', 'no'], ['read', 'maybe']] as const) {
+    const client = createClient({
+      url: service.url, token: TOKEN,
+      fetch: (input, init) => (String(input).endsWith('/request')
+        ? Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error(syscall), { code: 'EHOSTUNREACH', syscall }) }))
+        : fetch(input, init)),
+    });
+    const error = await failure(client.session(direct).fetch('https://example.com/', { method: 'POST', body: 'x' }));
+    assert.deepEqual([error.code, error.sent], ['SERVICE_UNREACHABLE', sent]);
+    await client.close();
+  }
+});

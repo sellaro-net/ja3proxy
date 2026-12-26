@@ -20,13 +20,14 @@ interface ServiceRequest {
 }
 
 /** Errors that prove the TCP connection to the service was never opened. */
-const NOT_CONNECTED = new Set([
-  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
-]);
+const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+/** These prove it only while connecting; an open connection can end with them, too. */
+const UNREACHABLE = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
 
 function neverConnected(cause: unknown): boolean {
   for (let error = cause; error instanceof Error; error = error.cause) {
-    if (NOT_CONNECTED.has((error as NodeJS.ErrnoException).code ?? '')) return true;
+    const { code = '', syscall } = error as NodeJS.ErrnoException;
+    if (NOT_CONNECTED.has(code) || (UNREACHABLE.has(code) && syscall === 'connect')) return true;
     // Several addresses were tried: all of them must have failed to connect.
     if (error instanceof AggregateError && error.errors.length > 0) return error.errors.every(neverConnected);
   }
