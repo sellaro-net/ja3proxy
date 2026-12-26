@@ -4,6 +4,12 @@ Only `@sellaro/ja3proxy` SDK releases are recorded here. SDK tags use `sdk-v*`;
 Rust image releases have a separate lifecycle. Subsequent entries summarize SDK
 and shared wire-contract commits since the previous SDK tag.
 
+## [2.0.1](https://github.com/sellaro-net/ja3proxy/compare/sdk-v2.0.0...sdk-v2.0.1)
+
+- fix\(sdk\): closing a session waits only for its own service calls \(\#60\) ([2be4a4f](https://github.com/sellaro-net/ja3proxy/commit/2be4a4fc9d125864bd7d99bbaea7aaf1919a10a4))
+
+[Reviewed source changes](https://github.com/sellaro-net/ja3proxy/compare/sdk-v2.0.0...2be4a4fc9d125864bd7d99bbaea7aaf1919a10a4)
+
 ## [2.0.0](https://github.com/sellaro-net/ja3proxy/compare/sdk-v1.1.0...sdk-v2.0.0)
 
 Version 2 is a complete rewrite with a smaller API. The
