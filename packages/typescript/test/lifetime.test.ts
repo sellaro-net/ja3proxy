@@ -284,3 +284,22 @@ test('closing never rejects, even if the service is gone', async t => {
   service.onControl = () => ({ status: 500, body: {} });
   await session.close();
 });
+
+test('closing a session does not wait for a call another session still has at the service', async t => {
+  const service = await startService(t);
+  const [slow, other] = [service.client.session(direct), service.client.session(direct)];
+  for (const session of [slow, other]) await (await session.fetch('https://example.com/')).text();
+  const { promise: released, resolve: release } = Promise.withResolvers<undefined>();
+  const { promise: hanging, resolve: hangs } = Promise.withResolvers<void>();
+  service.onControl = () => {
+    service.onControl = () => undefined;
+    hangs();
+    return released;
+  };
+  const slowClose = slow.close();
+  await hanging;
+  const first = await Promise.race([other.close().then(() => 'closed'), delay(2_000, 'still waiting', { ref: false })]);
+  release(undefined);
+  await slowClose;
+  assert.equal(first, 'closed');
+});
