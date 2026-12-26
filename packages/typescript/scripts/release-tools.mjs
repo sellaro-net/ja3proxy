@@ -73,7 +73,7 @@ export function resolveIdentity(runGit, eventSha, requestedVersion) {
 
 export async function request(url, { method = 'GET', body, headers = {}, statuses = [200], github = false, notFoundRetries = 0 } = {}) {
   if (github) assert.ok(process.env.GITHUB_TOKEN, 'An ephemeral GitHub token is required.');
-  assert.ok(Number.isSafeInteger(notFoundRetries) && notFoundRetries >= 0 && notFoundRetries <= 30);
+  assert.ok(Number.isSafeInteger(notFoundRetries) && notFoundRetries >= 0 && notFoundRetries <= 150);
   if (notFoundRetries) assert.equal(method, 'GET', 'Only publication visibility reads may be retried.');
   const requestHeaders = {
     accept: 'application/json',

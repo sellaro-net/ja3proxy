@@ -20,8 +20,9 @@ if (existing) {
     env: { ...process.env, GITHUB_SHA: identity.source }, timeout: 300_000,
   });
   // npm acknowledges the write before its manifest and attestation reads converge.
-  // Poll only their 404 visibility window; never repeat the publish or signature checks.
-  const visibility = { notFoundRetries: 30 };
+  // npm announces up to a few minutes for that. Poll only their 404 visibility window (five
+  // minutes at most); never repeat the publish or signature checks.
+  const visibility = { notFoundRetries: 150 };
   const published = await registryManifest(identity.version, visibility);
   assert.ok(published, 'npm publication is not visible yet; rerun to verify and finish safely.');
   await verifyRegistry(published, identity, identity.integrity, visibility);
