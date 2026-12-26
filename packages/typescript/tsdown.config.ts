@@ -9,7 +9,7 @@ export default defineConfig({
   target: 'node22.14',
   deps: { neverBundle: ['@sellaro/ja3proxy'] },
   clean: true,
-  dts: { generator: 'tsc' },
+  dts: { generator: 'tsgo' },
   sourcemap: false,
   minify: false,
   outExtensions({ format }) {

@@ -13,7 +13,7 @@ if (existing) {
 } else {
   assert.equal(identity.tagged, false, 'A tagged version must never be republished.');
   assert.ok(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'Only ephemeral GitHub OIDC authentication is permitted.');
-  assert.equal(npm(['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).stdout.trim(), '12.0.2');
+  assert.equal(npm(['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).stdout.trim(), '12.2.3');
   // npm builds its provenance from GITHUB_SHA. Bind it to the checked source,
   // not a later manual retry's workflow commit; the OIDC workflow stays main.
   npm(['publish', join(releaseDirectory, identity.filename), '--provenance', '--access', 'public', '--tag', 'latest', '--ignore-scripts', '--registry', 'https://registry.npmjs.org/', '--fetch-retries=0', '--fetch-timeout=30000'], {

@@ -15,7 +15,8 @@ try {
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', artifactPath], { cwd: temporary });
   const installed = join(temporary, 'node_modules/@sellaro/ja3proxy');
   assertPackagePolicy(JSON.parse(await readFile(join(installed, 'package.json'), 'utf8')), release);
-  const compiler = require.resolve('typescript/bin/tsc');
+  // TypeScript 7 no longer exports its CLI path; package.json is exported by every major.
+  const compiler = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc');
   const typeRoots = dirname(require.resolve('@types/node/package.json'));
   const fixture = await readFile(join(packageDirectory, 'test/consumer-contract.ts'), 'utf8');
   for (const extension of ['mts', 'cts']) {
