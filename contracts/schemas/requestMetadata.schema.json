@@ -106,6 +106,15 @@
         "null"
       ]
     },
+    "connectTimeoutMs": {
+      "description": "Budget until a new connection is usable: DNS, TCP, proxy negotiation and TLS. 10000 if\nabsent. The total timeout still bounds the whole request.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "connection": {
       "anyOf": [
         {

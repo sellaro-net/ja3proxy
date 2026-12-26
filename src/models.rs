@@ -29,6 +29,8 @@ pub struct ConnectionSpec {
     pub identity: BrowserIdentity,
 }
 
+pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 10_000;
+
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "schema-export", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -50,6 +52,10 @@ pub struct RequestMetadata {
     #[serde(default)]
     pub body_length: Option<u64>,
     pub timeout_ms: u64,
+    /// Budget until a new connection is usable: DNS, TCP, proxy negotiation and TLS. 10000 if
+    /// absent. The total timeout still bounds the whole request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_timeout_ms: Option<u64>,
     pub max_response_bytes: u64,
     pub attempt: u64,
 }

@@ -82,11 +82,30 @@ impl ErrorCode {
     }
 }
 
+/// Why the proxy did not open a connection. Never names the proxy or the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-export", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyReason {
+    /// The proxy asked for other credentials.
+    CredentialsRejected,
+    /// The proxy answered, but did not open a connection to the target.
+    TargetRefused,
+    /// The proxy host did not resolve or did not accept a connection.
+    Unreachable,
+    /// The proxy did not accept the connection or open the tunnel in time.
+    TimedOut,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema-export", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct TransportError {
     pub code: ErrorCode,
     pub message: String,
+    /// Only with `PROXY_ERROR`, and only if the reason is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_reason: Option<ProxyReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<Box<Diagnostics>>,
 }
@@ -96,12 +115,20 @@ impl TransportError {
         Self {
             code,
             message: message.into(),
+            proxy_reason: None,
             diagnostics: None,
         }
     }
 
     pub fn from_code(code: ErrorCode) -> Self {
         Self::new(code, code.message())
+    }
+
+    pub fn from_proxy(reason: ProxyReason) -> Self {
+        Self {
+            proxy_reason: Some(reason),
+            ..Self::from_code(ErrorCode::ProxyError)
+        }
     }
 
     pub fn with_diagnostics(mut self, diagnostics: Diagnostics) -> Self {
@@ -127,38 +154,70 @@ impl fmt::Display for TransportError {
 }
 impl std::error::Error for TransportError {}
 
+fn sources(error: &wreq::Error) -> impl Iterator<Item = &(dyn std::error::Error + 'static)> {
+    std::iter::successors(std::error::Error::source(error), |cause| cause.source())
+}
+
 /// Classify typed backend errors, including btls handshake errors nested under connect.
-pub fn classify_wreq_error(err: &wreq::Error) -> (ErrorCode, String) {
-    if let Some(error) =
-        std::iter::successors(std::error::Error::source(err), |cause| cause.source())
-            .find_map(|cause| cause.downcast_ref::<TransportError>())
-    {
-        return (error.code, error.code.message().to_owned());
+pub fn from_wreq(error: &wreq::Error) -> TransportError {
+    if let Some(own) = sources(error).find_map(|cause| cause.downcast_ref::<TransportError>()) {
+        return own.clone();
     }
-    let code = if err.is_timeout() {
+    let proxy = error.is_proxy_connect();
+    let tls = error.is_tls() || sources(error).any(|cause| cause.is::<btls::ssl::Error>());
+    if proxy && !tls && !error.is_dns() {
+        return TransportError {
+            proxy_reason: sources(error).find_map(proxy_reason),
+            ..TransportError::from_code(ErrorCode::ProxyError)
+        };
+    }
+    TransportError::from_code(if error.is_timeout() {
         ErrorCode::Timeout
-    } else if err.is_dns() {
+    } else if error.is_dns() {
         ErrorCode::DnsError
-    } else if err.is_tls()
-        || std::iter::successors(std::error::Error::source(err), |cause| cause.source())
-            .any(|cause| cause.is::<btls::ssl::Error>())
-    {
+    } else if tls {
         ErrorCode::TlsError
-    } else if err.is_proxy_connect() {
-        ErrorCode::ProxyError
-    } else if err.is_connect() {
+    } else if error.is_connect() {
         ErrorCode::ConnectError
-    } else if err.is_request() {
+    } else if error.is_request() {
         ErrorCode::InvalidRequest
     } else {
         ErrorCode::ProtocolError
-    };
-    (code, code.message().to_owned())
+    })
 }
 
-pub fn from_wreq(error: &wreq::Error) -> TransportError {
-    let (code, message) = classify_wreq_error(error);
-    TransportError::new(code, message)
+/// Read the reason from one typed cause of a proxy failure. The backend keeps the status of a
+/// rejected `CONNECT` private, so a refusal by an HTTP proxy carries no reason.
+fn proxy_reason(cause: &(dyn std::error::Error + 'static)) -> Option<ProxyReason> {
+    use std::io::ErrorKind;
+    use tokio_socks::Error as Socks;
+
+    if let Some(error) = cause.downcast_ref::<Socks>() {
+        return match error {
+            Socks::PasswordAuthFailure(_)
+            | Socks::NoAcceptableAuthMethods
+            | Socks::AuthorizationRequired
+            | Socks::IdentdAuthFailure
+            | Socks::InvalidUserIdAuthFailure => Some(ProxyReason::CredentialsRejected),
+            Socks::GeneralSocksServerFailure
+            | Socks::ConnectionNotAllowedByRuleset
+            | Socks::NetworkUnreachable
+            | Socks::HostUnreachable
+            | Socks::ConnectionRefused
+            | Socks::TtlExpired
+            | Socks::CommandNotSupported
+            | Socks::AddressTypeNotSupported => Some(ProxyReason::TargetRefused),
+            _ => None,
+        };
+    }
+    match cause.downcast_ref::<std::io::Error>()?.kind() {
+        ErrorKind::ConnectionRefused
+        | ErrorKind::HostUnreachable
+        | ErrorKind::NetworkUnreachable
+        | ErrorKind::NetworkDown => Some(ProxyReason::Unreachable),
+        ErrorKind::TimedOut => Some(ProxyReason::TimedOut),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -196,8 +255,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let (code, message) = classify_wreq_error(&error);
-        assert_eq!(code, ErrorCode::TlsError);
-        assert!(!message.contains(&address.to_string()));
+        let safe = from_wreq(&error);
+        assert_eq!(safe.code, ErrorCode::TlsError);
+        assert!(!safe.message.contains(&address.to_string()));
     }
 }

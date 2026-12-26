@@ -257,6 +257,7 @@ async fn mixed_answers_and_literal_fast_paths_cannot_open_sockets() {
     let guard = GuardedResolver {
         policy: Arc::new(NetworkPolicy::new(false)),
         upstream: dns,
+        proxy_host: None,
         closed: Arc::new(AtomicBool::new(false)),
     };
     let client = Client::builder()
@@ -634,6 +635,7 @@ async fn https_proxy_and_origin_verify_certificates_and_keep_original_sni() {
     let guard = GuardedResolver {
         policy: Arc::new(NetworkPolicy::new(true)),
         upstream: dns,
+        proxy_host: None,
         closed: Arc::new(AtomicBool::new(false)),
     };
     // Only test roots change. Verification and browser TLS configuration stay enabled.
@@ -780,6 +782,7 @@ async fn proxy_targets_cannot_escape_through_remote_dns_or_numeric_literals() {
                 target: GuardedResolver {
                     policy: Arc::new(NetworkPolicy::new(false)),
                     upstream: dns,
+                    proxy_host: None,
                     closed: Arc::new(AtomicBool::new(false)),
                 },
             };
@@ -809,5 +812,64 @@ async fn proxy_targets_cannot_escape_through_remote_dns_or_numeric_literals() {
             );
             timeout(TEST_TIMEOUT, proxy).await.unwrap().unwrap();
         }
+    }
+}
+
+struct FailingResolver;
+impl Resolve for FailingResolver {
+    fn resolve(&self, _: Name) -> Resolving {
+        Box::pin(async { Err("fixture lookup failure".into()) })
+    }
+}
+
+#[tokio::test]
+async fn failed_lookup_names_the_proxy_or_the_target_and_was_not_sent() {
+    let proxy = |url: &str| Egress::Proxy { url: url.into() };
+    for (egress, target, code, reason) in [
+        (
+            Egress::Direct,
+            "http://origin.test/",
+            ErrorCode::DnsError,
+            None,
+        ),
+        // The target is a literal, so only the proxy's name needs a lookup.
+        (
+            proxy("http://proxy.test:3128"),
+            "https://127.0.0.1/",
+            ErrorCode::ProxyError,
+            Some(ProxyReason::Unreachable),
+        ),
+        (
+            proxy("socks5h://PROXY.test:1080"),
+            "https://127.0.0.1/",
+            ErrorCode::ProxyError,
+            Some(ProxyReason::Unreachable),
+        ),
+        (
+            proxy("http://127.0.0.1:3128"),
+            "https://origin.test/",
+            ErrorCode::DnsError,
+            None,
+        ),
+    ] {
+        let client = NetworkClient::with_resolver(
+            Arc::new(NetworkPolicy::new(true)),
+            spec(egress, false),
+            Arc::new(FailingResolver),
+        )
+        .unwrap();
+        let mut delivery = None;
+        let error = client
+            .send(
+                client.request(Method::GET, target).await.unwrap(),
+                &url::Url::parse(target).unwrap(),
+                TEST_TIMEOUT,
+                |state| delivery = Some(state),
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!((error.code, error.proxy_reason), (code, reason), "{target}");
+        assert_eq!(delivery, Some(Delivery::NotStarted));
     }
 }

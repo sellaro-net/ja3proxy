@@ -23,6 +23,11 @@ export type HeaderOrder = 'caller' | 'browser';
 export interface RequestMetadata {
   attempt: number;
   bodyLength?: number | null;
+  /**
+   * Budget until a new connection is usable: DNS, TCP, proxy negotiation and TLS. 10000 if
+   * absent. The total timeout still bounds the whole request.
+   */
+  connectTimeoutMs?: number | null;
   connection?: ConnectionSpec | null;
   contextId?: string | null;
   hasBody: boolean;

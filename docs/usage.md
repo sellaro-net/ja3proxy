@@ -258,6 +258,8 @@ upstream system before retrying.
 | Service refuses to start | Set exactly one dedicated token source; validate positive limits and partition/registry relationships. |
 | `/health` works but API returns 401 | Confirm the same service token reaches the caller and container. |
 | `SSRF_BLOCKED` | Target/proxy DNS and allowed origins; do not disable protections as a generic fix. |
+| `PROXY_ERROR` | `proxyReason`: credentials, refused target, unreachable or slow proxy. Without a reason, the HTTP proxy rejected the tunnel; check its credentials and target rules. |
+| `TIMEOUT` with `not_started` | No connection within `connectTimeoutMs` (default 10 s) or the total budget. |
 | `CONTEXT_NOT_FOUND` | Partition ownership, expiry, explicit close or service restart. |
 | `CONTEXT_CONFLICT` | Stale cookie revision, conflicting UA/Cookie header or mismatched snapshot site. |
 | `BUSY` | Global/per-partition queue or execution capacity. Apply caller-side backpressure. |

@@ -50,11 +50,13 @@ Increasing one limit does not remove the others.
 
 ### Fixed limits
 
-These are advertised by `/capabilities`, not environment knobs:
+These are not environment knobs. `/capabilities` advertises all of them except the
+default connect timeout:
 
 | Resource | Limit |
 |---|---:|
 | Metadata / individual data frame | 65,536 bytes each |
+| Default connect timeout | 10 seconds; `connectTimeoutMs` per request, up to `MAX_TIMEOUT_MS` |
 | Request headers | 256 pairs, 32,768 combined name/value bytes |
 | Contexts | 1,024 total; 16 per partition |
 | Context idle TTL | 5 minutes by default; at most 30 minutes |

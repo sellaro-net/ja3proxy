@@ -36,11 +36,22 @@ export type Delivery = 'not_started' | 'possibly_sent' | 'response_started';
  * via the `definition` "Phase".
  */
 export type Phase = 'queued' | 'preparing' | 'upstream' | 'body' | 'complete';
+/**
+ * Why the proxy did not open a connection. Never names the proxy or the target.
+ *
+ * This interface was referenced by `TransportError`'s JSON-Schema
+ * via the `definition` "ProxyReason".
+ */
+export type ProxyReason = 'credentials_rejected' | 'target_refused' | 'unreachable' | 'timed_out';
 
 export interface TransportError {
   code: ErrorCode;
   diagnostics?: Diagnostics | null;
   message: string;
+  /**
+   * Only with `PROXY_ERROR`, and only if the reason is known.
+   */
+  proxyReason?: ProxyReason | null;
   [k: string]: unknown;
 }
 /**
