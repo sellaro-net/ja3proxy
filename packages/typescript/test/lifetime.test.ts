@@ -303,3 +303,17 @@ test('closing a session does not wait for a call another session still has at th
   await slowClose;
   assert.equal(first, 'closed');
 });
+
+test('a session whose request was aborted while it opened still releases itself', async t => {
+  const service = await startService(t);
+  const session = service.client.session({ ...direct, idleTimeoutMs: 30 });
+  const controller = new AbortController();
+  service.onControl = call => {
+    if (call.startsWith('POST /contexts')) controller.abort();
+    return undefined;
+  };
+  const released = service.nextCall(/^DELETE \/contexts/);
+  assert.equal((await failure(session.fetch('https://example.com/', { signal: controller.signal }))).code, 'CANCELLED');
+  assert.notEqual(await Promise.race([released, delay(2_000, 'still open', { ref: false })]), 'still open');
+  assert.equal(count(service, 'POST /request'), 0);
+});
