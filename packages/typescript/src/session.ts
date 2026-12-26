@@ -139,6 +139,8 @@ export class ServiceSession implements CookieSession {
   #current: Context | undefined;
   /** Every context that still exists at the service, also replaced ones with a running body. */
   readonly #contexts = new Set<Context>();
+  /** Contexts being deleted at the service. */
+  readonly #deletions = new Set<Promise<void>>();
   #idle: NodeJS.Timeout | undefined;
   /** The managed cookies while no context holds them. */
   #jar: CookieSnapshot | undefined;
@@ -230,7 +232,8 @@ export class ServiceSession implements CookieSession {
       const context = await this.#opening?.catch(() => undefined);
       if (context) this.#replace(context);
     });
-    await this.#service.settled();
+    // Only its own: another session's service call that hangs must not hold up this one.
+    await Promise.all(this.#deletions);
   }
 
   #assertOpen(): void {
@@ -339,7 +342,9 @@ export class ServiceSession implements CookieSession {
   #delete(context: Context): void {
     if (!this.#contexts.delete(context)) return;
     this.#track();
-    void this.#service.discard(`/contexts/${context.id}`, this.#partition);
+    const work = this.#service.discard(`/contexts/${context.id}`, this.#partition);
+    this.#deletions.add(work);
+    void work.then(() => this.#deletions.delete(work));
   }
 
   /** The client closes exactly the sessions that hold something at the service. */
