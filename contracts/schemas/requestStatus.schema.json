@@ -145,6 +145,31 @@
       ],
       "type": "string"
     },
+    "ProxyReason": {
+      "description": "Why the proxy did not open a connection. Never names the proxy or the target.",
+      "oneOf": [
+        {
+          "const": "credentials_rejected",
+          "description": "The proxy asked for other credentials.",
+          "type": "string"
+        },
+        {
+          "const": "target_refused",
+          "description": "The proxy answered, but did not open a connection to the target.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "The proxy host did not resolve or did not accept a connection.",
+          "type": "string"
+        },
+        {
+          "const": "timed_out",
+          "description": "The proxy did not accept the connection or open the tunnel in time.",
+          "type": "string"
+        }
+      ]
+    },
     "RequestState": {
       "enum": [
         "queued",
@@ -171,6 +196,17 @@
         },
         "message": {
           "type": "string"
+        },
+        "proxyReason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProxyReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only with `PROXY_ERROR`, and only if the reason is known."
         }
       },
       "required": [

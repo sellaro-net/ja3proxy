@@ -21,6 +21,10 @@ The branch is upstream [0x676e67/wreq](https://github.com/0x676e67/wreq) `main` 
 The service keeps Mozilla roots: `wreq` is used with `default-features = false` and
 the `webpki-roots` feature (upstream `main` defaults to `chromium-roots`).
 
+Two typed details of a proxy failure stay private in the fork: the status of a
+rejected `CONNECT`, and the moment a tunnel is open. The service therefore reports
+them without a `proxyReason` ([proxy reason](api.md#proxy-reason)).
+
 ## Upstream pins without a fork
 
 Only `wreq` carries patches, so only `wreq` has a fork. Dependencies that need an

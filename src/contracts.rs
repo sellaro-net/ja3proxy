@@ -5,7 +5,7 @@
 use crate::{
     config::Config,
     contexts::cookies::{CookieCommand, CookieRecord, CookieReply, CookieSameSite, CookieSnapshot},
-    error::{ErrorCode, TransportError},
+    error::{ErrorCode, ProxyReason, TransportError},
     handlers,
     models::{
         BrowserIdentity, Capabilities, ConnectionSpec, ContextInfo, CookieMode, CreateContext,
@@ -159,6 +159,7 @@ fn fixtures(contracts: &[Contract]) -> Vec<Fixture> {
         has_body: false,
         body_length: Some(0),
         timeout_ms: 5_000,
+        connect_timeout_ms: None,
         max_response_bytes: 1_024,
         attempt: 1,
     };
@@ -421,6 +422,51 @@ fn fixtures(contracts: &[Contract]) -> Vec<Fixture> {
             "headerOrder accepts exactly caller and browser.",
         ));
     }
+    // A positive connect timeout is optional; the handler checks its range.
+    for (suffix, value, valid) in [
+        ("explicit", json!(2_500), true),
+        ("negative", json!(-1), false),
+    ] {
+        let mut object = baseline("requestMetadata");
+        object["connectTimeoutMs"] = value;
+        output.push(fixture(
+            contracts,
+            format!("requestMetadata-connect-timeout-{suffix}"),
+            "requestMetadata",
+            object,
+            valid,
+            valid,
+            "connectTimeoutMs is an optional unsigned integer.",
+        ));
+    }
+    for reason in [
+        ProxyReason::CredentialsRejected,
+        ProxyReason::TargetRefused,
+        ProxyReason::Unreachable,
+        ProxyReason::TimedOut,
+    ] {
+        output.push(fixture(
+            contracts,
+            format!("transportError-proxy-{reason:?}"),
+            "transportError",
+            serde_json::to_value(TransportError::from_proxy(reason)).unwrap(),
+            true,
+            true,
+            "A proxy failure names its reason when the service knows it.",
+        ));
+    }
+    let mut unknown_reason =
+        serde_json::to_value(TransportError::from_proxy(ProxyReason::TimedOut)).unwrap();
+    unknown_reason["proxyReason"] = json!("banned");
+    output.push(fixture(
+        contracts,
+        "transportError-proxy-unknown-reason",
+        "transportError",
+        unknown_reason,
+        false,
+        false,
+        "proxyReason is a closed set.",
+    ));
     let mut waiting = diagnostics();
     waiting.phase = Phase::Queued;
     waiting.delivery = Delivery::NotStarted;
@@ -650,6 +696,7 @@ fn request_semantics() -> Vec<RequestSemanticFixture> {
         has_body: false,
         body_length: Some(0),
         timeout_ms: 5_000,
+        connect_timeout_ms: None,
         max_response_bytes: 1_024,
         attempt: 1,
     };
@@ -661,6 +708,9 @@ fn request_semantics() -> Vec<RequestSemanticFixture> {
     let mut browser_order = baseline();
     browser_order.header_order = HeaderOrder::Browser;
     cases.push(("browser-header-order", browser_order, true, "encode"));
+    let mut connect_timeout = baseline();
+    connect_timeout.connect_timeout_ms = Some(2_500);
+    cases.push(("connect-timeout", connect_timeout, true, "encode"));
     let mut both = baseline();
     both.context_id = Some("semantic-context".into());
     cases.push(("both-connection-and-context", both, false, "reject"));

@@ -11,6 +11,7 @@ the pinned dependencies.
 | `src/emulation.rs`, `src/emulation/chrome.rs` | Profile registry, Chrome profiles above `wreq-util`, header-order templates, per-request priority |
 | `src/emulation/golden/` | Sanitized captures of real Chrome (the reference for the golden tests) |
 | `src/network.rs`, `src/network/golden.rs` | Client construction, header application; loopback golden tests for ClientHello and HTTP/2 frames |
+| `src/network/dispatch.rs`, `src/handlers/delivery_tests.rs` | Connector layer: delivery state and connect timeout per request, and their loopback proofs |
 | `src/validation.rs`, `src/network/tests.rs` | Address, proxy, pooling and cancellation guarantees |
 | `src/models.rs`, `contracts/` | Wire DTOs (source of truth) and the exported schemas/fixtures |
 | `packages/typescript/` | `@sellaro/ja3proxy` SDK, generated types and validators |

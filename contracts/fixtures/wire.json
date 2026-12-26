@@ -41967,6 +41967,126 @@
       }
     },
     {
+      "contract": "requestMetadata",
+      "name": "requestMetadata-connect-timeout-explicit",
+      "reason": "connectTimeoutMs is an optional unsigned integer.",
+      "rustAccepts": true,
+      "valid": true,
+      "value": {
+        "attempt": 1,
+        "bodyLength": 0,
+        "connectTimeoutMs": 2500,
+        "connection": {
+          "egress": {
+            "mode": "direct"
+          },
+          "identity": {
+            "emulateHeaders": false,
+            "tlsProfile": "chrome_133"
+          }
+        },
+        "contextId": null,
+        "hasBody": false,
+        "headers": [],
+        "maxResponseBytes": 1024,
+        "method": "GET",
+        "partition": "contract-partition",
+        "requestId": "contract-request",
+        "timeoutMs": 5000,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "contract": "requestMetadata",
+      "name": "requestMetadata-connect-timeout-negative",
+      "reason": "connectTimeoutMs is an optional unsigned integer.",
+      "rustAccepts": false,
+      "valid": false,
+      "value": {
+        "attempt": 1,
+        "bodyLength": 0,
+        "connectTimeoutMs": -1,
+        "connection": {
+          "egress": {
+            "mode": "direct"
+          },
+          "identity": {
+            "emulateHeaders": false,
+            "tlsProfile": "chrome_133"
+          }
+        },
+        "contextId": null,
+        "hasBody": false,
+        "headers": [],
+        "maxResponseBytes": 1024,
+        "method": "GET",
+        "partition": "contract-partition",
+        "requestId": "contract-request",
+        "timeoutMs": 5000,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "contract": "transportError",
+      "name": "transportError-proxy-CredentialsRejected",
+      "reason": "A proxy failure names its reason when the service knows it.",
+      "rustAccepts": true,
+      "valid": true,
+      "value": {
+        "code": "PROXY_ERROR",
+        "message": "Die Verbindung zum Proxy ist fehlgeschlagen.",
+        "proxyReason": "credentials_rejected"
+      }
+    },
+    {
+      "contract": "transportError",
+      "name": "transportError-proxy-TargetRefused",
+      "reason": "A proxy failure names its reason when the service knows it.",
+      "rustAccepts": true,
+      "valid": true,
+      "value": {
+        "code": "PROXY_ERROR",
+        "message": "Die Verbindung zum Proxy ist fehlgeschlagen.",
+        "proxyReason": "target_refused"
+      }
+    },
+    {
+      "contract": "transportError",
+      "name": "transportError-proxy-Unreachable",
+      "reason": "A proxy failure names its reason when the service knows it.",
+      "rustAccepts": true,
+      "valid": true,
+      "value": {
+        "code": "PROXY_ERROR",
+        "message": "Die Verbindung zum Proxy ist fehlgeschlagen.",
+        "proxyReason": "unreachable"
+      }
+    },
+    {
+      "contract": "transportError",
+      "name": "transportError-proxy-TimedOut",
+      "reason": "A proxy failure names its reason when the service knows it.",
+      "rustAccepts": true,
+      "valid": true,
+      "value": {
+        "code": "PROXY_ERROR",
+        "message": "Die Verbindung zum Proxy ist fehlgeschlagen.",
+        "proxyReason": "timed_out"
+      }
+    },
+    {
+      "contract": "transportError",
+      "name": "transportError-proxy-unknown-reason",
+      "reason": "proxyReason is a closed set.",
+      "rustAccepts": false,
+      "valid": false,
+      "value": {
+        "code": "PROXY_ERROR",
+        "message": "Die Verbindung zum Proxy ist fehlgeschlagen.",
+        "proxyReason": "banned"
+      }
+    },
+    {
       "contract": "diagnostics",
       "name": "diagnostics-required-null-times",
       "reason": "Unavailable timing fields are explicit null; omitted optional fields stay omitted.",

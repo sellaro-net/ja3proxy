@@ -86,11 +86,21 @@ The first request frame contains this JSON shape:
 | `hasBody` | Required boolean. `false` preserves a genuinely bodyless upstream request. |
 | `bodyLength` | Optional exact raw byte count; enforced when supplied. |
 | `timeoutMs` | Positive total budget including admission, upload and response, within service limits. |
+| `connectTimeoutMs` | Optional budget for opening a new connection, default `10000`; see [connect timeout](#connect-timeout). Positive and no larger than the service's `maxTimeoutMs`. |
 | `maxResponseBytes` | Positive decoded-body cap, no larger than the service limit. |
 | `attempt` | Actual caller attempt ordinal, starting at zero. It does not enable retries. |
 
 Unknown input fields are rejected. Bound raw upload bytes, frame count and header
 sizes independently; a small decoded-response budget does not change these caps.
+
+### Connect timeout
+
+`connectTimeoutMs` covers everything until a new connection is usable: DNS, TCP,
+proxy negotiation and the TLS handshake. It belongs to the request, not to its
+context: requests in one context may use different values, and changing the value
+does not open another pool. A request that finds an idle pooled connection does
+not consume it, and it never limits upload or response time. `timeoutMs` keeps
+bounding the whole request, so a larger `connectTimeoutMs` has no effect.
 
 ### Egress and identity
 
@@ -313,6 +323,19 @@ Trace context is for service-side correlation only: the SDK removes
 the service rejects them if supplied in upstream metadata. None is forwarded
 to providers or included in error messages.
 
+### Delivery
+
+`delivery` states what is proven about the upstream request:
+
+| Value | Meaning |
+|---|---|
+| `not_started` | No part of the HTTP request left the service. This includes a connection that was never established: DNS, TCP, proxy negotiation, TLS handshake or connect timeout, and a deadline or cancellation in one of these steps. |
+| `possibly_sent` | A usable connection existed. The request may have been sent, in part or completely. A reused pooled connection that breaks always counts as possibly sent. |
+| `response_started` | Upstream response headers arrived. |
+
+`not_started` is only reported when it is proven; every doubt is `possibly_sent`.
+`requestBytes` counts bytes received from the caller and can be positive in either case.
+
 ## Errors
 
 Errors contain a stable `code`, a safe German `message`, and diagnostics when
@@ -331,8 +354,29 @@ an already-open framed HTTP 200 response.
 | `BODY_TOO_LARGE`, `COOKIE_LIMIT` | 413 | Byte/cookie bound exceeded |
 | `BUSY`, `CONTEXT_LIMIT` | 429 | Bounded capacity exhausted |
 | `DNS_ERROR`, `PROXY_ERROR`, `TLS_ERROR`, `CONNECT_ERROR` | 502 | Transport establishment failure |
-| `TIMEOUT` | 504 | Total request budget exhausted |
+| `TIMEOUT` | 504 | Total or connect budget exhausted; `delivery` tells whether anything was sent |
 | `UNKNOWN` | 500 | Internal failure |
+
+### Proxy reason
+
+`PROXY_ERROR` carries the optional field `proxyReason` when the service knows why
+the proxy did not open a connection. It never contains hosts or credentials.
+
+| `proxyReason` | Meaning |
+|---|---|
+| `credentials_rejected` | SOCKS authentication failed, or the proxy accepts none of the offered methods |
+| `target_refused` | The SOCKS proxy answered, but did not connect to the target |
+| `unreachable` | The proxy host did not resolve or did not accept a connection |
+| `timed_out` | The connect timeout expired while only the proxy could be pending |
+
+The field is absent when the reason is not known from a typed error:
+
+- An HTTP(S) proxy that rejects `CONNECT` (`407` as well as any other status)
+  yields `PROXY_ERROR` without a reason; the backend does not expose the status.
+- A connect timeout through an HTTP(S) proxy to an `https` target yields
+  `TIMEOUT`, because the target's TLS handshake may be what is pending. The same
+  holds for a SOCKS proxy after it accepted the TCP connection.
+- A failed TLS handshake with an `https` proxy yields `TLS_ERROR`.
 
 Inspect the delivery state before making an application-level retry decision.
 There is no hidden retry, redirect or direct-egress fallback inside the service.

@@ -10,9 +10,9 @@ use crate::{
     },
     error::{ErrorCode, TransportError, from_wreq},
     models::{
-        Capabilities, CapabilityLimits, CapabilityModes, CookieMode, CreateContext, Delivery,
-        Diagnostics, FramingCapabilities, PartitionCommand, Phase, RequestMetadata,
-        ResponseMetadata, ServiceName, valid_opaque,
+        Capabilities, CapabilityLimits, CapabilityModes, CookieMode, CreateContext,
+        DEFAULT_CONNECT_TIMEOUT_MS, Delivery, Diagnostics, FramingCapabilities, PartitionCommand,
+        Phase, RequestMetadata, ResponseMetadata, ServiceName, valid_opaque,
     },
     network::{NetworkClient, NetworkPolicy},
     protocol::{self, FrameReader},
@@ -147,6 +147,9 @@ pub(crate) fn validate_metadata(
         || metadata.context_id.is_some() == metadata.connection.is_some()
         || metadata.timeout_ms == 0
         || metadata.timeout_ms > config.max_timeout_ms
+        || metadata
+            .connect_timeout_ms
+            .is_some_and(|timeout| timeout == 0 || timeout > config.max_timeout_ms)
         || metadata.max_response_bytes == 0
         || metadata.max_response_bytes > config.max_response_body_size as u64
         || metadata.body_length.is_some_and(|length| {
@@ -317,13 +320,14 @@ fn log_terminal(status: &RequestStatus) {
         request_bytes = status.diagnostics.request_bytes,
         response_bytes = status.diagnostics.response_bytes,
         code = ?status.error.as_ref().map(|error| error.code),
+        proxy_reason = ?status.error.as_ref().and_then(|error| error.proxy_reason),
         "Transportversuch beendet"
     );
 }
 
 enum ClientOwner {
     Context(Arc<Context>),
-    Stateless(NetworkClient),
+    Stateless(Box<NetworkClient>),
 }
 impl ClientOwner {
     fn client(&self) -> &NetworkClient {
@@ -362,13 +366,13 @@ async fn execute(
                 .await?,
         )
     } else {
-        ClientOwner::Stateless(
+        ClientOwner::Stateless(Box::new(
             NetworkClient::new(
                 state.policy.clone(),
                 metadata.connection.as_ref().unwrap().clone(),
             )
             .await?,
-        )
+        ))
     };
     let context_cancel = owner
         .context()
@@ -444,12 +448,19 @@ async fn transfer(
     } else {
         drop(body_receiver);
     }
-    record.update(|diagnostics| {
-        diagnostics.phase = Phase::Upstream;
-        diagnostics.delivery = Delivery::PossiblySent;
-    });
+    record.update(|diagnostics| diagnostics.phase = Phase::Upstream);
+    let connect_timeout = Duration::from_millis(
+        metadata
+            .connect_timeout_ms
+            .unwrap_or(DEFAULT_CONNECT_TIMEOUT_MS),
+    );
     let upstream = async {
-        let response = builder.send().await.map_err(|error| from_wreq(&error))?;
+        let response = owner
+            .client()
+            .send(builder, &url, connect_timeout, |delivery| {
+                record.update(|diagnostics| diagnostics.delivery = delivery);
+            })
+            .await?;
         record.update(|diagnostics| {
             diagnostics.headers_ms = Some(record.started.elapsed().as_millis() as u64);
             diagnostics.delivery = Delivery::ResponseStarted;
@@ -674,6 +685,8 @@ pub async fn status_handler(
 }
 
 #[cfg(test)]
+mod delivery_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::{Router, routing::get};
@@ -767,7 +780,7 @@ mod tests {
             .body(Body::from(bytes))
             .unwrap()
     }
-    async fn frames(response: Response) -> Vec<(u8, Vec<u8>)> {
+    pub(super) async fn frames(response: Response) -> Vec<(u8, Vec<u8>)> {
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
         let mut result = Vec::new();

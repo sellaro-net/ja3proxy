@@ -1,12 +1,15 @@
 //! Context-owned pools with socket-bound egress policy. No preflight DNS cache.
 
+mod dispatch;
+
 pub use crate::validation::validate_origin;
 use crate::{
     emulation::{RequestShaping, TlsProfile, parse_tls_profile, profile_emulation},
-    error::{ErrorCode, TransportError},
-    models::{ConnectionSpec, Egress, HeaderOrder},
+    error::{ErrorCode, ProxyReason, TransportError},
+    models::{ConnectionSpec, Delivery, Egress, HeaderOrder},
     validation::{blocked_hostname, parse_target, public_ip},
 };
+use dispatch::{Attempt, ConnectLayer};
 use std::{
     net::{IpAddr, SocketAddr},
     sync::{
@@ -36,7 +39,7 @@ impl NetworkPolicy {
     }
 
     fn check_host(&self, host: &str) -> Result<(), TransportError> {
-        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let host = strip_brackets(host);
         if !self.allow_private_ips
             && (blocked_hostname(host) || host.parse::<IpAddr>().is_ok_and(|ip| !public_ip(ip)))
         {
@@ -57,9 +60,15 @@ impl NetworkPolicy {
     }
 }
 
+fn strip_brackets(host: &str) -> &str {
+    host.trim_start_matches('[').trim_end_matches(']')
+}
+
 struct GuardedResolver {
     policy: Arc<NetworkPolicy>,
     upstream: Arc<dyn Resolve>,
+    /// Host of the configured proxy, to tell its lookup from the target's.
+    proxy_host: Option<String>,
     closed: Arc<AtomicBool>,
 }
 
@@ -68,7 +77,15 @@ impl Resolve for GuardedResolver {
         let policy = self.policy.clone();
         let upstream = self.upstream.clone();
         let closed = self.closed.clone();
+        let is_proxy = self
+            .proxy_host
+            .as_deref()
+            .is_some_and(|host| host.eq_ignore_ascii_case(strip_brackets(name.as_str())));
+        let attempt = Attempt::current();
         Box::pin(async move {
+            if let Some(attempt) = &attempt {
+                attempt.lookup_started(is_proxy);
+            }
             ensure_open(&closed)?;
             policy.check_host(name.as_str())?;
             let addresses = if let Ok(ip) = name.as_str().parse::<IpAddr>() {
@@ -77,12 +94,21 @@ impl Resolve for GuardedResolver {
                 upstream
                     .resolve(name)
                     .await
-                    .map_err(|_| TransportError::from_code(ErrorCode::DnsError))?
+                    .map_err(|_| {
+                        if is_proxy {
+                            TransportError::from_proxy(ProxyReason::Unreachable)
+                        } else {
+                            TransportError::from_code(ErrorCode::DnsError)
+                        }
+                    })?
                     .take(MAX_DNS_ADDRESSES + 1)
                     .collect::<Vec<_>>()
             };
             policy.check_addresses(&addresses)?;
             ensure_open(&closed)?;
+            if let Some(attempt) = &attempt {
+                attempt.lookup_finished(is_proxy);
+            }
             // These exact addresses go into TCP connect / numeric proxy negotiation.
             // The resolver-enforced egress connector never resolves them again elsewhere.
             Ok(Box::new(addresses.into_iter()) as Addrs)
@@ -103,6 +129,7 @@ pub struct NetworkClient {
     policy: Arc<NetworkPolicy>,
     closed: Arc<AtomicBool>,
     fixed_user_agent: Option<HeaderValue>,
+    proxy_host: Option<String>,
     profile: TlsProfile,
     shaping: RequestShaping,
     /// Client default headers every request inherits (emulated headers, fixed UA).
@@ -123,10 +150,25 @@ impl NetworkClient {
         upstream: Arc<dyn Resolve>,
     ) -> Result<Self, TransportError> {
         let profile = parse_tls_profile(&spec.identity.tls_profile)?;
+        let proxy = match &spec.egress {
+            Egress::Direct => None,
+            Egress::Proxy { url } => Some(parse_proxy(url)?),
+        };
+        let proxy_host = proxy
+            .as_ref()
+            .map(|proxy| {
+                let host = proxy
+                    .host_str()
+                    .ok_or_else(|| TransportError::from_code(ErrorCode::InvalidRequest))?;
+                policy.check_host(host)?;
+                Ok::<_, TransportError>(strip_brackets(host).to_owned())
+            })
+            .transpose()?;
         let closed = Arc::new(AtomicBool::new(false));
         let resolver = GuardedResolver {
             policy: policy.clone(),
             upstream,
+            proxy_host: proxy_host.clone(),
             closed: closed.clone(),
         };
         let fixed_user_agent = spec
@@ -162,17 +204,12 @@ impl NetworkClient {
             .pool_max_size(POOL_CONNECTIONS)
             .pool_max_idle_per_host(IDLE_PER_HOST)
             .pool_idle_timeout(POOL_IDLE)
-            .connect_timeout(Duration::from_secs(30));
+            // The connect timeout belongs to the request, not to the pooled client.
+            .connector_layer(ConnectLayer);
         if let Some(user_agent) = &fixed_user_agent {
             builder = builder.user_agent(user_agent.clone());
         }
-        if let Egress::Proxy { url } = spec.egress {
-            let proxy = parse_proxy(&url)?;
-            policy.check_host(
-                proxy
-                    .host_str()
-                    .ok_or_else(|| TransportError::from_code(ErrorCode::InvalidRequest))?,
-            )?;
+        if let Some(proxy) = proxy {
             builder = builder.proxy(
                 wreq::Proxy::all(proxy.as_str())
                     .map_err(|_| TransportError::from_code(ErrorCode::InvalidRequest))?,
@@ -186,6 +223,7 @@ impl NetworkClient {
             policy,
             closed,
             fixed_user_agent,
+            proxy_host,
             profile,
             shaping: profile.shaping(),
             default_headers,
@@ -268,6 +306,25 @@ impl NetworkClient {
             map,
             header_order,
         ))
+    }
+
+    /// Send a prepared request. `connect_timeout` bounds the time until a new connection to
+    /// `target` is usable; a pooled connection does not consume it. `report` receives
+    /// `NotStarted` as long as it is proven that nothing was sent, otherwise `PossiblySent`.
+    pub async fn send(
+        &self,
+        builder: RequestBuilder,
+        target: &url::Url,
+        connect_timeout: Duration,
+        report: impl FnMut(Delivery),
+    ) -> Result<wreq::Response, TransportError> {
+        let proxied = self.proxy_host.as_deref().is_some_and(|proxy| {
+            !target
+                .host_str()
+                .is_some_and(|host| proxy.eq_ignore_ascii_case(strip_brackets(host)))
+        });
+        let attempt = Attempt::new(connect_timeout, proxied, target.scheme() == "https");
+        dispatch::send(builder, attempt, report).await
     }
 
     /// Stop future use and release idle pool/credentials. Core cancels active request
